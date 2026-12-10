@@ -1,0 +1,49 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/chunk_world/chunk_world.gd" id="1_world"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
+
+[node name="ChunkWorld" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1_world")
+
+[node name="ChunkGround" type="Node2D" parent="."]
+z_index = -4
+
+[node name="Shadows" type="Node2D" parent="."]
+z_index = -2
+
+[node name="ContactShadows" type="Node2D" parent="."]
+z_index = -1
+
+[node name="StreamingBoundary" type="StaticBody2D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="Edges" type="CollisionShape2D" parent="StreamingBoundary"]
+
+[node name="YSorted" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Player" parent="YSorted" instance=ExtResource("2_player")]
+
+[node name="WorldCamera" type="Camera2D" parent="."]
+physics_interpolation_mode = 2
+enabled = false
+limit_enabled = false
+
+[node name="GridOverlay" type="Node2D" parent="."]
+visible = false
+z_index = 3
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="SeedLabel" type="Label" parent="HUD"]
+offset_left = 11.0
+offset_top = 8.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_colors/font_shadow_color = Color(0.07, 0.09, 0.11, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 11

@@ -1,0 +1,124 @@
+{
+  "frames": [
+    {
+      "filename": "frames/use_back/use_00.png",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 64
+      },
+      "duration": 130
+    },
+    {
+      "filename": "frames/use_back/use_01.png",
+      "frame": {
+        "x": 32,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 64
+      },
+      "duration": 160
+    },
+    {
+      "filename": "frames/use_back/use_02.png",
+      "frame": {
+        "x": 64,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 64
+      },
+      "duration": 200
+    },
+    {
+      "filename": "frames/use_back/use_03.png",
+      "frame": {
+        "x": 96,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 32,
+        "h": 64
+      },
+      "duration": 150
+    }
+  ],
+  "meta": {
+    "image": "character_use_back.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 128,
+      "h": 64
+    },
+    "scale": "1",
+    "frameTags": [
+      {
+        "name": "Use",
+        "from": 0,
+        "to": 3,
+        "direction": "forward",
+        "repeat": 1
+      }
+    ],
+    "duration_ms": 640,
+    "source": "source/character_use_back.aseprite",
+    "source_sha256": "4e835fc91ebc75a95d33ce46041b70742166de00dccdeef4af60cd12f150c893",
+    "reference": "source/character_back.aseprite",
+    "reference_sha256": "c398bf957279ffc72455de1b54fc2b3e4d6c2fb22fb145031f3f54860a9e7324",
+    "provenance": "Converted from the user's back use action sheet, left to right, on its original pixel grid.",
+    "preview_scale": 6,
+    "gif_durations_ms": [
+      130,
+      160,
+      200,
+      150
+    ],
+    "loop": false
+  }
+}

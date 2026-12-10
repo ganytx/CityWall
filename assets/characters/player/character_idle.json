@@ -1,0 +1,214 @@
+{
+	"frames": [
+		{
+			"filename": "frames/idle_00.png",
+			"frame": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 920.0
+		},
+		{
+			"filename": "frames/idle_01.png",
+			"frame": {
+				"x": 32.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 160.0
+		},
+		{
+			"filename": "frames/idle_02.png",
+			"frame": {
+				"x": 64.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 410.0
+		},
+		{
+			"filename": "frames/idle_03.png",
+			"frame": {
+				"x": 96.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 55.0
+		},
+		{
+			"filename": "frames/idle_04.png",
+			"frame": {
+				"x": 128.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 80.0
+		},
+		{
+			"filename": "frames/idle_05.png",
+			"frame": {
+				"x": 160.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 65.0
+		},
+		{
+			"filename": "frames/idle_06.png",
+			"frame": {
+				"x": 192.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 510.0
+		},
+		{
+			"filename": "frames/idle_07.png",
+			"frame": {
+				"x": 224.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"rotated": false,
+			"trimmed": false,
+			"spriteSourceSize": {
+				"x": 0.0,
+				"y": 0.0,
+				"w": 32.0,
+				"h": 64.0
+			},
+			"sourceSize": {
+				"w": 32.0,
+				"h": 64.0
+			},
+			"duration": 170.0
+		}
+	],
+	"meta": {
+		"image": "character_idle.png",
+		"format": "RGBA8888",
+		"size": {
+			"w": 256.0,
+			"h": 64.0
+		},
+		"scale": "1",
+		"frameTags": [
+			{
+				"name": "Idle",
+				"from": 0.0,
+				"to": 7.0,
+				"direction": "forward"
+			}
+		],
+		"duration_ms": 2370.0,
+		"source": "source/character_idle.aseprite",
+		"source_sha256": "42b07264e4d15628df745120185de8be335b8436868c36559d3244ed73e07cb0",
+		"reference": "source/character.aseprite",
+		"reference_sha256": "f85c841a35060da77ab76390143146554f4f91c9df3934b70a2858b04dce1931",
+		"provenance": "Based on citywall-character-front-idle.aseprite, including the user's atlas edits to blink frames 4–6. Original frame timings preserved.",
+		"preview_scale": 6.0,
+		"gif_durations_ms": [
+			920.0,
+			160.0,
+			410.0,
+			60.0,
+			80.0,
+			60.0,
+			510.0,
+			170.0
+		]
+	}
+}

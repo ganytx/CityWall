@@ -1,0 +1,30 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scenes/movement_test/test_ground.gd" id="2_ground"]
+
+[node name="MovementTest" type="Node2D"]
+
+[node name="Ground" type="StaticBody2D" parent="."]
+z_index = -1
+collision_mask = 0
+script = ExtResource("2_ground")
+
+[node name="Boundary" type="CollisionPolygon2D" parent="Ground"]
+build_mode = 1
+polygon = PackedVector2Array(-768, -512, 768, -512, 768, 512, -768, 512)
+
+[node name="Player" parent="." instance=ExtResource("1_player")]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="MovementHint" type="Label" parent="HUD"]
+offset_left = 11.0
+offset_top = 8.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.90, 0.92, 0.85, 1)
+theme_override_colors/font_shadow_color = Color(0.07, 0.10, 0.08, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 9
+text = "WASD  ·  移动"
