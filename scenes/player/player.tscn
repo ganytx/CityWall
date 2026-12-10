@@ -22,6 +22,9 @@ position = Vector2(0, -24)
 sprite_frames = ExtResource("2_frames")
 animation = &"idle_front"
 
+[node name="HeldItem" type="Node2D" parent="."]
+texture_filter = 1
+
 [node name="FeetCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("CircleShape2D_feet")
 

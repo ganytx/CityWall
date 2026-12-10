@@ -7,7 +7,7 @@ const ROOT := "user://city_wall_worlds"
 const VERSION: int = 1
 const MAX_FILE_BYTES: int = 4 * 1024 * 1024
 const MAX_CELL_PAYLOAD_BYTES: int = 8 * 1024
-const TREE_FIELDS: int = 4
+const PLACEMENT_FIELDS: int = 4
 const CHECKSUM_BYTES: int = 32
 
 var seed_value: int
@@ -15,6 +15,7 @@ var tree_density: float
 var grass_density: float
 var last_error: String = ""
 var last_code: Error = OK
+var _world_dir: String
 var _chunks_dir: String
 
 
@@ -36,6 +37,7 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 			seed_value = saved_seed
 
 	var world_dir := ROOT.path_join("seed_%d" % seed_value)
+	_world_dir = world_dir
 	_chunks_dir = world_dir.path_join("chunks")
 	var metadata_path := world_dir.path_join("world.save")
 	var metadata := _read_record(metadata_path)
@@ -67,6 +69,74 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 	return OK
 
 
+## 手动切换并持久化默认世界种子；已有世界目录与区块存档保留在磁盘不被删除。
+func save_default_seed(new_seed: int) -> Error:
+	_clear_error()
+	if new_seed <= 0:
+		return _fail(ERR_INVALID_PARAMETER, ROOT.path_join("default_world.save"), "世界种子必须为正整数")
+	return _write_record(ROOT.path_join("default_world.save"), {"version": VERSION, "seed": new_seed})
+
+
+## 读取当前种子的玩家物品栏与基地仓库存档。返回空字典且 last_code == OK 代表新世界尚未建档；旧档缺 base_slots 时视为空仓库。
+func read_player_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("player.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_slots: Variant = record.get("slots")
+	var saved_selected: Variant = record.get("selected_index")
+	var saved_base_slots: Variant = record.get("base_slots", [])
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not saved_slots is Array or not saved_selected is int or not saved_base_slots is Array):
+		_fail(ERR_FILE_CORRUPT, path, "玩家物品栏存档无效")
+		return {}
+	return {"slots": saved_slots, "selected_index": saved_selected, "base_slots": saved_base_slots}
+
+
+## 保存当前种子的玩家物品栏、选中索引与基地仓库槽位，复用 SHA-256 与临时/备份文件原子写盘。
+func write_player_state(slots_data: Array, selected_index: int, base_slots_data: Array = []) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "player.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("player.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"slots": slots_data,
+		"selected_index": selected_index,
+		"base_slots": base_slots_data,
+	})
+
+
+## 读取当前种子的物流网络状态（节点、拓扑邻接与暂存/在途物）。无存档返回空字典且 last_code == OK。
+func read_logistics_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("logistics.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_nodes: Variant = record.get("nodes")
+	var saved_next_order: Variant = record.get("next_order_id", 1)
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not saved_nodes is Array or not saved_next_order is int or saved_next_order < 1):
+		_fail(ERR_FILE_CORRUPT, path, "物流网络存档无效")
+		return {}
+	return {"nodes": saved_nodes, "next_order_id": saved_next_order}
+
+
+## 保存当前种子的物流网络节点、邻接方案与暂存物品。
+func write_logistics_state(nodes_data: Array, next_order_id: int) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "logistics.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("logistics.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"nodes": nodes_data,
+		"next_order_id": maxi(1, next_order_id),
+	})
+
+
 ## 返回 null 且 last_code 为 OK 才代表从未存过。任何读取失败都不能让调用方退回重新生成。
 func read_chunk(coordinate: Vector2i) -> Generator.Chunk:
 	_clear_error()
@@ -81,16 +151,26 @@ func read_chunk(coordinate: Vector2i) -> Generator.Chunk:
 
 
 func write_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dictionary[int, PackedByteArray]) -> Error:
-	# 只保存地表、占格和每格字节数据。树记录扁平化，存档不含场景节点或可执行对象。
+	# 树与石头记录均扁平化。石头的稠密占格索引由根格记录重建，无需重复保存。
 	_clear_error()
-	var trees := PackedInt32Array()
-	for tree in chunk.trees:
-		trees.append_array(PackedInt32Array([tree.cells.position.x, tree.cells.position.y, tree.kind, tree.variant]))
-	return _write_record(_chunk_path(coordinate), {
+	var record := {
 		"version": VERSION, "seed": seed_value, "coordinate": coordinate,
 		"moss": chunk.moss, "tree_index": chunk.tree_index, "grass": chunk.grass,
-		"trees": trees, "cell_payloads": payloads,
-	})
+		"trees": _encode_placements(chunk.trees),
+		"cell_payloads": payloads,
+		"removed_nature": PackedInt32Array(chunk.removed_nature.keys()),
+	}
+	if chunk.rocks_initialized:
+		record["rocks"] = _encode_placements(chunk.rocks)
+	return _write_record(_chunk_path(coordinate), record)
+
+
+func _encode_placements(placements: Array[Layout.Placement]) -> PackedInt32Array:
+	var entries := PackedInt32Array()
+	for placement in placements:
+		entries.append_array(PackedInt32Array([
+			placement.cells.position.x, placement.cells.position.y, placement.kind, placement.variant]))
+	return entries
 
 
 func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
@@ -101,7 +181,10 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 	var tree_index: Variant = record.get("tree_index")
 	var grass: Variant = record.get("grass")
 	var trees: Variant = record.get("trees")
+	var rocks: Variant = record.get("rocks", PackedInt32Array())
 	var payloads: Variant = record.get("cell_payloads")
+	# 原有区块没有这个可选字段，等价于该区块的自然物件从未被破坏。
+	var removed_nature: Variant = record.get("removed_nature", PackedInt32Array())
 	var cell_count := Generator.SIDE * Generator.SIDE
 	if not moss is PackedByteArray or moss.size() != Generator.MASK_SIDE * Generator.MASK_SIDE:
 		return null
@@ -109,27 +192,31 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 		return null
 	if not grass is PackedByteArray or grass.size() != cell_count:
 		return null
-	if not trees is PackedInt32Array or trees.size() % TREE_FIELDS != 0 or trees.size() > cell_count * TREE_FIELDS:
+	if not trees is PackedInt32Array or trees.size() % PLACEMENT_FIELDS != 0 or trees.size() > cell_count * PLACEMENT_FIELDS:
+		return null
+	if not rocks is PackedInt32Array or rocks.size() % PLACEMENT_FIELDS != 0 or rocks.size() > cell_count * PLACEMENT_FIELDS:
 		return null
 	if not payloads is Dictionary or payloads.size() > cell_count:
+		return null
+	if not removed_nature is PackedInt32Array or removed_nature.size() > cell_count:
 		return null
 
 	var chunk := Generator.Chunk.new()
 	chunk.origin = coordinate * Generator.SIDE
+	chunk.rocks_initialized = record.has("rocks")
 	chunk.moss = moss
 	chunk.tree_index = tree_index
 	chunk.grass = grass
 	var reconstructed := PackedByteArray()
 	reconstructed.resize(cell_count)
 	var area := Rect2i(chunk.origin, Vector2i.ONE * Generator.SIDE)
-	for index in range(0, trees.size(), TREE_FIELDS):
+	for index in range(0, trees.size(), PLACEMENT_FIELDS):
 		var kind_id: int = trees[index + 2]
 		var variant: int = trees[index + 3]
 		if kind_id not in [Layout.Kind.SMALL_TREE, Layout.Kind.LARGE_TREE] or variant < 0 or variant >= 4:
 			return null
 		var kind := Layout.Kind.LARGE_TREE if kind_id == Layout.Kind.LARGE_TREE else Layout.Kind.SMALL_TREE
-		var size := Vector2i(2, 2) if kind == Layout.Kind.LARGE_TREE else Vector2i.ONE
-		var cells := Rect2i(Vector2i(trees[index], trees[index + 1]), size)
+		var cells := Rect2i(Vector2i(trees[index], trees[index + 1]), Layout.footprint_size(kind))
 		if not cells.intersects(area) or chunk.trees.size() >= 255:
 			return null
 		chunk.trees.append(Layout.Placement.new(kind, cells, variant))
@@ -145,6 +232,16 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 	for index in range(cell_count):
 		if chunk.grass[index] > 4 or (chunk.grass[index] != 0 and chunk.tree_index[index] != 0):
 			return null
+	# 先重建石头占格，再检查破坏记录；否则挖掉的石头在重访时找不到对应根格。
+	for index in range(0, rocks.size(), PLACEMENT_FIELDS):
+		var kind_id: int = rocks[index + 2]
+		var variant: int = rocks[index + 3]
+		if kind_id not in [Layout.Kind.SMALL_ROCK, Layout.Kind.LARGE_ROCK] or variant < 0 or variant >= 2:
+			return null
+		var kind := Layout.Kind.LARGE_ROCK if kind_id == Layout.Kind.LARGE_ROCK else Layout.Kind.SMALL_ROCK
+		var cells := Rect2i(Vector2i(rocks[index], rocks[index + 1]), Layout.footprint_size(kind))
+		if not chunk.try_add_rock(Layout.Placement.new(kind, cells, variant)):
+			return null
 	for index: Variant in payloads:
 		var payload: Variant = payloads[index]
 		if not index is int or index < 0 or index >= cell_count:
@@ -152,6 +249,15 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 		if not payload is PackedByteArray or payload.is_empty() or payload.size() > MAX_CELL_PAYLOAD_BYTES:
 			return null
 		chunk.cell_payloads[index] = payload
+	for index: int in removed_nature:
+		if index < 0 or index >= cell_count or chunk.removed_nature.has(index):
+			return null
+		@warning_ignore("integer_division")
+		var local := Vector2i(index % Generator.SIDE, index / Generator.SIDE)
+		var placement := chunk.natural_at(local)
+		if placement == null or placement.cells.position != chunk.origin + local:
+			return null
+		chunk.removed_nature[index] = true
 	return chunk
 
 

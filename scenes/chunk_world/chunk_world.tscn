@@ -1,49 +1,187 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3 uid="uid://bfxwrcreaxrr7"]
 
-[ext_resource type="Script" path="res://scenes/chunk_world/chunk_world.gd" id="1_world"]
+[ext_resource type="Script" uid="uid://dj00lced220wg" path="res://scenes/chunk_world/chunk_world.gd" id="1_world"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/hotbar/hotbar.tscn" id="3_hotbar"]
+[ext_resource type="PackedScene" path="res://scenes/chunk_world/base_craft_panel.tscn" id="4_craft"]
+[ext_resource type="Shader" path="res://scenes/chunk_world/base_beam.gdshader" id="5_beam"]
 
-[node name="ChunkWorld" type="Node2D"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_beam"]
+shader = ExtResource("5_beam")
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dialog"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+bg_color = Color(0.091, 0.128, 0.139, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.78, 0.66, 0.46, 1)
+shadow_color = Color(0.02, 0.03, 0.04, 0.45)
+shadow_size = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_new_world_btn"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(0.091, 0.128, 0.139, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.62, 0.54, 0.38, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_new_world_btn_hover"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+bg_color = Color(0.145, 0.195, 0.205, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.69, 0.35, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[node name="ChunkWorld" type="Node2D" unique_id=1765791584]
 texture_filter = 1
 script = ExtResource("1_world")
 
-[node name="ChunkGround" type="Node2D" parent="."]
+[node name="ChunkGround" type="Node2D" parent="." unique_id=414171001]
 z_index = -4
 
-[node name="Shadows" type="Node2D" parent="."]
+[node name="Shadows" type="Node2D" parent="." unique_id=1900951662]
 z_index = -2
 
-[node name="ContactShadows" type="Node2D" parent="."]
+[node name="ContactShadows" type="Node2D" parent="." unique_id=568331127]
 z_index = -1
 
-[node name="StreamingBoundary" type="StaticBody2D" parent="."]
-collision_layer = 1
+[node name="StreamingBoundary" type="StaticBody2D" parent="." unique_id=268665477]
 collision_mask = 0
 
-[node name="Edges" type="CollisionShape2D" parent="StreamingBoundary"]
+[node name="Edges" type="CollisionShape2D" parent="StreamingBoundary" unique_id=1579983920]
 
-[node name="YSorted" type="Node2D" parent="."]
+[node name="YSorted" type="Node2D" parent="." unique_id=1446809828]
 y_sort_enabled = true
 
-[node name="Player" parent="YSorted" instance=ExtResource("2_player")]
+[node name="Player" parent="YSorted" unique_id=1369438247 instance=ExtResource("2_player")]
 
-[node name="WorldCamera" type="Camera2D" parent="."]
+[node name="BeamAnchor" type="Node2D" parent="YSorted"]
+visible = false
+physics_interpolation_mode = 2
+
+[node name="BaseBeam" type="ColorRect" parent="YSorted/BeamAnchor"]
+mouse_filter = 2
+material = SubResource("ShaderMaterial_beam")
+
+[node name="WorldCamera" type="Camera2D" parent="." unique_id=2040855345]
 physics_interpolation_mode = 2
 enabled = false
 limit_enabled = false
 
-[node name="GridOverlay" type="Node2D" parent="."]
+[node name="LogisticsLines" type="Node2D" parent="."]
+z_index = 1
+
+[node name="PowerArcs" type="Node2D" parent="."]
+z_index = 2
+
+[node name="GridOverlay" type="Node2D" parent="." unique_id=417081952]
 visible = false
 z_index = 3
 
-[node name="HUD" type="CanvasLayer" parent="."]
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1435827361]
 
-[node name="SeedLabel" type="Label" parent="HUD"]
+[node name="InteractionCursor" type="Line2D" parent="HUD"]
+visible = false
+closed = true
+width = 1.0
+
+[node name="Hotbar" parent="HUD" unique_id=222149228 instance=ExtResource("3_hotbar")]
+
+[node name="SeedLabel" type="Label" parent="HUD" unique_id=261424320]
 offset_left = 11.0
 offset_top = 8.0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_colors/font_shadow_color = Color(0.07, 0.09, 0.11, 1)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 11
+
+[node name="BaseCraftPanel" parent="HUD" instance=ExtResource("4_craft")]
+
+[node name="NewWorldButton" type="Button" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -74.0
+offset_top = 8.0
+offset_right = -10.0
+offset_bottom = 29.0
+grow_horizontal = 0
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "新世界"
+
+[node name="NewWorldDialog" type="CenterContainer" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Card" type="PanelContainer" parent="HUD/NewWorldDialog"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="HUD/NewWorldDialog/Card"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="HUD/NewWorldDialog/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_override_font_sizes/font_size = 18
+text = "生成新世界"
+
+[node name="Message" type="Label" parent="HUD/NewWorldDialog/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.8, 0.85, 0.83, 1)
+theme_override_font_sizes/font_size = 12
+text = "将抽取新的随机种子并重建当前世界；
+旧世界存档会保留在磁盘，物品栏与掉落将重置。"
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="HUD/NewWorldDialog/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="Confirm" type="Button" parent="HUD/NewWorldDialog/Card/Content/Actions"]
+custom_minimum_size = Vector2(96, 27)
+layout_mode = 2
+text = "确定生成"
+
+[node name="Cancel" type="Button" parent="HUD/NewWorldDialog/Card/Content/Actions"]
+custom_minimum_size = Vector2(77, 27)
+layout_mode = 2
+text = "取消"

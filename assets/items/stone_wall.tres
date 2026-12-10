@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/stone_wall.png" id="2_stone_wall"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"stone_wall"
+display_name = "石墙"
+icon = ExtResource("2_stone_wall")
+place_category = 2

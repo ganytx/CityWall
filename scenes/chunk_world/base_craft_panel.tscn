@@ -1,0 +1,389 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scenes/chunk_world/base_craft_panel.gd" id="1_craft"]
+[ext_resource type="Texture2D" path="res://assets/items/basic_extractor.png" id="2_icon"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 12.0
+bg_color = Color(0.075, 0.108, 0.122, 0.97)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.78, 0.65, 0.44, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0.015, 0.025, 0.032, 0.65)
+shadow_size = 4
+shadow_offset = Vector2(0, 3)
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_inset"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+bg_color = Color(0.052, 0.078, 0.09, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.26, 0.31, 0.31, 0.9)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pedestal"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.11, 0.15, 0.165, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.65, 0.54, 0.36, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_close_normal"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+bg_color = Color(0.12, 0.16, 0.175, 0.95)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.42, 0.38, 0.3, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_close_hover"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+bg_color = Color(0.24, 0.16, 0.15, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.86, 0.52, 0.42, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_normal"]
+bg_color = Color(0.095, 0.132, 0.145, 0.95)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.22, 0.27, 0.27, 0.85)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_hover"]
+bg_color = Color(0.145, 0.195, 0.205, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.56, 0.49, 0.35, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_selected"]
+bg_color = Color(0.175, 0.225, 0.215, 1)
+border_width_left = 2
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.91, 0.69, 0.35, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_ready"]
+bg_color = Color(0.54, 0.39, 0.18, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.94, 0.76, 0.42, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_ready_hover"]
+bg_color = Color(0.66, 0.48, 0.22, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.85, 0.52, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_dim"]
+bg_color = Color(0.14, 0.175, 0.185, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.32, 0.36, 0.36, 0.95)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[node name="BaseCraftPanel" type="CenterContainer"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -42.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_craft")
+row_normal_style = SubResource("StyleBoxFlat_row_normal")
+row_hover_style = SubResource("StyleBoxFlat_row_hover")
+row_selected_style = SubResource("StyleBoxFlat_row_selected")
+craft_ready_style = SubResource("StyleBoxFlat_craft_ready")
+craft_ready_hover_style = SubResource("StyleBoxFlat_craft_ready_hover")
+craft_dim_style = SubResource("StyleBoxFlat_craft_dim")
+
+[node name="Card" type="PanelContainer" parent="."]
+custom_minimum_size = Vector2(416, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="Content" type="VBoxContainer" parent="Card"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Header" type="HBoxContainer" parent="Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleGroup" type="HBoxContainer" parent="Card/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Card/Content/Header/TitleGroup"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.91, 0.72, 1)
+theme_override_font_sizes/font_size = 15
+text = "基地工坊"
+
+[node name="Subtitle" type="Label" parent="Card/Content/Header/TitleGroup"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.62, 0.71, 0.7, 1)
+theme_override_font_sizes/font_size = 10
+text = "共享基地仓库材料"
+
+[node name="TabCraft" type="Button" parent="Card/Content/Header"]
+custom_minimum_size = Vector2(64, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.98, 0.92, 0.76, 1)
+theme_override_font_sizes/font_size = 10
+text = "工坊合成"
+
+[node name="TabStorage" type="Button" parent="Card/Content/Header"]
+custom_minimum_size = Vector2(90, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
+theme_override_font_sizes/font_size = 10
+text = "基地仓库 (0/30)"
+
+[node name="Close" type="Button" parent="Card/Content/Header"]
+custom_minimum_size = Vector2(22, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.92, 0.88, 0.76, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_close_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_close_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_close_hover")
+text = "×"
+
+[node name="Divider" type="ColorRect" parent="Card/Content"]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+color = Color(0.62, 0.51, 0.34, 0.55)
+
+[node name="Body" type="HBoxContainer" parent="Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ListPanel" type="PanelContainer" parent="Card/Content/Body"]
+custom_minimum_size = Vector2(162, 152)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+
+[node name="Scroll" type="ScrollContainer" parent="Card/Content/Body/ListPanel"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="RecipeList" type="VBoxContainer" parent="Card/Content/Body/ListPanel/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="DetailPanel" type="PanelContainer" parent="Card/Content/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+
+[node name="DetailBox" type="VBoxContainer" parent="Card/Content/Body/DetailPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Preview" type="HBoxContainer" parent="Card/Content/Body/DetailPanel/DetailBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="IconPedestal" type="PanelContainer" parent="Card/Content/Body/DetailPanel/DetailBox/Preview"]
+custom_minimum_size = Vector2(38, 38)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_pedestal")
+
+[node name="Icon" type="TextureRect" parent="Card/Content/Body/DetailPanel/DetailBox/Preview/IconPedestal"]
+texture_filter = 1
+layout_mode = 2
+texture = ExtResource("2_icon")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Info" type="VBoxContainer" parent="Card/Content/Body/DetailPanel/DetailBox/Preview"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 1
+alignment = 1
+
+[node name="OutputName" type="Label" parent="Card/Content/Body/DetailPanel/DetailBox/Preview/Info"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.92, 0.76, 1)
+theme_override_font_sizes/font_size = 14
+
+[node name="OutputDesc" type="Label" parent="Card/Content/Body/DetailPanel/DetailBox/Preview/Info"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.67, 0.76, 0.74, 1)
+theme_override_font_sizes/font_size = 10
+
+[node name="MaterialHeader" type="Label" parent="Card/Content/Body/DetailPanel/DetailBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.67, 1)
+theme_override_font_sizes/font_size = 10
+text = "所需材料"
+
+[node name="Ingredients" type="VBoxContainer" parent="Card/Content/Body/DetailPanel/DetailBox"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 2
+
+[node name="Status" type="Label" parent="Card/Content/Body/DetailPanel/DetailBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.81, 0.56, 1)
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 1
+
+[node name="Craft" type="Button" parent="Card/Content/Body/DetailPanel/DetailBox"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.99, 0.95, 0.84, 1)
+theme_override_font_sizes/font_size = 12
+text = "合成"
+
+[node name="StoragePage" type="VBoxContainer" parent="Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="StorageTop" type="HBoxContainer" parent="Card/Content/StoragePage"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="StorageHint" type="Label" parent="Card/Content/StoragePage/StorageTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.7, 0.8, 0.78, 1)
+theme_override_font_sizes/font_size = 10
+text = "基地仓库 (点击取回 · 自动吸收3格内掉落)"
+
+[node name="DepositAll" type="Button" parent="Card/Content/StoragePage/StorageTop"]
+custom_minimum_size = Vector2(68, 20)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.99, 0.95, 0.84, 1)
+theme_override_font_sizes/font_size = 10
+text = "一键存料"
+
+[node name="StoragePanel" type="PanelContainer" parent="Card/Content/StoragePage"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+
+[node name="StorageGrid" type="GridContainer" parent="Card/Content/StoragePage/StoragePanel"]
+layout_mode = 2
+theme_override_constants/h_separation = 3
+theme_override_constants/v_separation = 3
+columns = 10
+
+[node name="BagHeader" type="Label" parent="Card/Content/StoragePage"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.64, 0.72, 0.7, 1)
+theme_override_font_sizes/font_size = 10
+text = "随身物品栏 (点击存入基地仓库)"
+
+[node name="BagGrid" type="GridContainer" parent="Card/Content/StoragePage"]
+layout_mode = 2
+theme_override_constants/h_separation = 3
+theme_override_constants/v_separation = 3
+columns = 9
+
+[node name="StorageStatus" type="Label" parent="Card/Content/StoragePage"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.81, 0.56, 1)
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 1

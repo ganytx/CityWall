@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/pickaxe.png" id="2_pickaxe"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"pickaxe"
+display_name = "镐子"
+icon = ExtResource("2_pickaxe")
+held_grip = Vector2(0.8, 0.8)

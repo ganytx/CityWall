@@ -159,14 +159,14 @@ T-WORLD-03，D-12，作用于 `scenes/chunk_world/chunk_world.tscn`。在编辑�
 | 数据窗口 | 半径 11，23×23、共 529 块 → 范围保持，允许边加载边移动 | `chunk_world.gd` 的 `DATA_RADIUS`。以玩家区块为中心的正方形，移动时改为补齐当前窗口。远处仅回收 RAM，返回从磁盘读取 |
 | 开局输入条件 | 等待全部 529 块 → 出生半径 `1`，共 `3×3` 个场景区块 | `chunk_world.gd` 的 `SPAWN_READY_RADIUS`。近处画面和碰撞就绪后开放 WASD，剩余数据继续分帧加载。开局只判断一次 |
 | 加载边缘 | 无临时碰撞 → 在可走区块的外缘生成线段 | `chunk_world.gd` 的 `_update_streaming_boundary()`，`chunk_world.tscn` 的 `StreamingBoundary` 使用碰撞层 1。当前区块和北、西、西北三个可能拥有跨界树的区块均需实例就绪；满足时接通相邻可走区。按 F3 可看红色临时边缘 |
-| 最小场景范围 | 整张样板实例化 → 半径 2、默认 5×5 | **Minimum View Radius**，范围 1～5。可视半径各轴为 `ceil((半视野尺寸 + 192 px) / 区块显示尺寸)`，至少取本值，最多 11。192 px 由 `VIEW_MARGIN_PX` 提供，给树冠、投影和相机跟随留余量 |
+| 最小场景范围 | 整张样板实例化 → 最低半径 2、最低 5×5 | **Minimum View Radius**，范围 1～5。各轴可按视野和素材伸出范围扩大，最多 11。四倍树木下，默认视口实际为横向 5、纵向 7 区块 |
 | 每帧数据加载 | 生成最多 `4` 块，目标 `2500 μs` → 值保持，预算包含读写 | **Data Chunks Per Frame** 1～16，**Data Budget Usec** 500～12000。每帧至少做一个排队区块，达到预算后暂停加做。实际单块耗时由设备决定 |
 | 每帧场景实例 | 无 → 最多 `2` 块 | **View Chunks Per Frame** 1～8。与数据预算分开，控制树、草、地面与碰撞物的接入批次 |
 | 局部显示原点 | 相对原点距离达到 `8` 区块时迁移 → 阈值保持，迁移镜头历史坐标 | **Rebase Distance Chunks** 1～32，按轴向最大距离判断。在物理帧迁移画面、碰撞和相机，世界格不变。`WorldCamera` 在玩家移动后采样，按 `1 − exp(−Camera Follow Speed × delta)` 跟随；渲染在相邻物理帧位置之间插值 |
 | 群系 | 样板无群系查询 → `jungle` | `chunk_generator.gd` 的 `biome_at()`。全图单一群系，泥地和苔地为丛林内地表 |
 | 世界种子 | `0` 每次抽新种子 → `0` 首次抽取 1～2147483647 后续用默认存档 | **World Seed** 非零为选定种子的存档。`chunk_generator.gd` 的 `Channel` 和 `_word()` 决定随机通道。`world.save` 记住首次创建时的 Tree Density 和 Grass Density，继续该档时沿用它们 |
 | 自然地表 | 单个出生空地＋FastNoiseLite → 连续值噪声 64／16／4 格周期 | `chunk_generator.gd` 的 `_build_moss()`。基值 `0.62`，三层权重 `0.27/0.13/0.06`，截到 0～1 再量化为 0～255。噪声取世界整数格点并平滑插值 |
-| 出生 | 样板 `(20,15)` → 世界格 `(8,8)` 中心 | `SPAWN_CELL`、`SPAWN_CLEAR`，5×5 内无自然植被；保留 `forest_layout.gd` 椭圆半径 `(6.0,4.2)` 格，按细噪声 `0.48` 扰动，在椭圆归一距离 1～2 间混回基础地表 |
+| 出生保护区 | 基地南侧格 `(0,3)`，保护区 7×8 → 9×8（`Rect2i(-4,-3,9,8)`） | `chunk_generator.gd` 的 `SPAWN_CELL`、`SPAWN_CLEAR` 与 `BASE_PILLAR_CELLS`。左右柱阵拉开至 `x=-4` 和 `x=3`，避开四向入口。新区块的出生空地仍由椭圆形苔量过渡生成 |
 | 树候选与占地 | 样板每 3 格 → 全局每 3×3 格候选区，锚点 X/Y 各偏移 0 或 1 格 | `Layout.TREE_CANDIDATE_STEP=3`，**Tree Density=0.68**，大树 `0.42`，整块树占地苔量至少 `0.56`。小树 1×1、大树 2×2，左上角区块独占实例，其他区块登记伸入部分 |
 | 草概率 | 样板概率 → 沿用概率，改用世界格独立采样 | **Grass Density=0.62**。`_place_grass()` 中以苔量 `0.52` 为界取基础值 `0.42/0.07`，叠加 `0.55 × 边缘权重`。边缘权重随苔量偏离中心 `0.52` 在 `0.30` 宽度内降至 0。草 1 格且无碰撞 |
 | 地表接缝 | 单一遮罩 → 每块 18×18 带一格外沿的 R8 遮罩 | `MASK_SIDE=SIDE+2`。地面 shader 维持全图的贴图周期；抖色采样周期 1024 逻辑 px；林地阴影角相位取自绝对区块坐标 |
@@ -174,3 +174,80 @@ T-WORLD-03，D-12，作用于 `scenes/chunk_world/chunk_world.tscn`。在编辑�
 世界格坐标使用 `Vector2i` 表示，存在其整数范围上限。玩法不设地图围墙。远处自然查询超出当前缓存时先查存档，未探索的区块可临时采样。当前没有物流模拟需要调节的参数。
 
 存档参数由 `chunk_save.gd` 定义。旧版无磁盘区块快照，本版保存到 `user://city_wall_worlds/`，版本 `1`，每个文件最长 4 MiB，校验部分为 32 字节 SHA-256。每个格的建设预留载荷可存最多 8 KiB，传入空数据移除该格的载荷。主文件替换前保留上一版 `.bak`，主文件缺失时优先读取备份，校验失败则停止本次加载。该存档规则只覆盖地图与每格数据，重开玩家从出生格进入。区块场景继续使用 Player 的 Camera Follow Speed（当前 `6`）、移速（当前 `200`）和原镜头构图。
+
+## 区块世界相机透视参数
+
+T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **ChunkWorld → Perspective**。本节参数作用于显示和由显示范围推导的近场预载。
+
+| 参数 | 原值 → 本轮值 | 入口与效果 |
+| --- | --- | --- |
+| `perspective_enabled` | 无近大远小开关 → `true` | **Perspective Enabled**；运行时 F2 临时切换，F4 关闭整套景深时也停用透视 |
+| `perspective_strength` | 0 → `0.46` | **Perspective Strength**，范围 0～0.65，步进 0.01。以实际相机中心为基准，在屏幕顶端和底端的横轴倍率分别为 `1 − 强度/2` 和 `1 + 强度/2` |
+| 根部立绘倍率 | 横向 `s`、纵向 `s²`，另设前景上限 `1.4` → 两轴均用根部格宽倍率 `s`，退役立绘独立上限 | `forest_sprite.gdshader` 从 `forest_perspective.gdshaderinc` 取根部深度对应的倍率。整张立绘与同深度格宽协同缩放，共用地面的分母保护 |
+| 近端分母保护 | 无 → 在相机下方一整个视野高度处固定透视分母 | 公共 shader。地面和调试图元在该屏外深度截断，屏幕内保持连续的梯形投影和反投影 |
+| 近场预载和裁剪 | 半视野加 192 px → 先用最远一行的比例放大半视野，再为树、影子和镜头跟随留空间 | `chunk_world.gd` 的 `PERSPECTIVE_ART_MARGIN=128`。透视开启时半视野乘 `1/(1−强度/2)`；Godot 裁剪余量取新增部分和 128 px。近场预载另受下方树木倍数影响 |
+
+逻辑格 32×32、原画面地面 Y 比例 0.6875、移速 200、相机跟随速度 6、区块存档格式和 529 数据窗口保持原值。
+
+## 植被素材和单行物品栏参数
+
+本轮无新增或变更的机制参数。以下为 T-WORLD-05、T-ITEM-01 的显示参数。
+
+| 显示参数 | 原值 → 本轮值 | 调整位置与含义 |
+| --- | --- | --- |
+| 大树变体编号 0～3 | 橡树、琥珀树、橡树翻转、琥珀树翻转 → 高杉、琥珀树、高榆翻转、琥珀树翻转 | `forest_preview.gd` 的 `LARGE_TREES`。高杉 58×156、高榆 82×148 px。贴图替换不改 2×2 格占地或原生成率 |
+| 草变体编号 0～3 | 短草、苔草、短橄榄草、短枯草 → 短草、苔草、芦草、长枯草 | `forest_preview.gd` 的 `GRASSES`。新草为 20×32 和 24×29 px，原规则仍是一格无碰撞 |
+| 槽数、位置与大小 | 无 → 底部居中 10 格，每格 30×30 px | `hotbar.tscn` 的 Hotbar → Slot Count（1～12），`hotbar.gd` 的 SLOT_SIZE。槽间 3 px、框内边距 5 px、距底边 10 px 由场景提供 |
+| 木头显示 | 首版第一格静态展示 → 拾取后显示 ID `wood`、数量和 24×24 px 图标 | `assets/items/wood.tres` 与 `hotbar.gd`。悬停显示名称，开局工具见 T-ITEM-03 |
+
+## 树木比例与掉落物测试参数
+
+| 参数 | 原值 → 本轮值 | 调整位置和效果 |
+| --- | --- | --- |
+| 树的基础画面尺寸 | 曾记录为 `4.0` → 以实际运行值 `1.5` 倍为准 | 选中 **ChunkWorld → Vegetation → Tree Visual Scale**。范围 1～6，`chunk_world.gd` 默认 `1.5`。立绘和投影围绕树根同比放大，再叠加镜头透视。占格和碰撞依原种类计算 |
+| 单槽最大堆叠 | 无堆叠 → 默认 `99` 件 | `assets/items/item_definition.gd` 定义。选中 `wood.tres` 可在 **Max Stack** 给该物品覆盖，范围 1～999；物品栏仍为 10 格 |
+| 测试掉落开关、位置与种类 | 无 → 开，同格木头 | **ChunkWorld → Drop Test → Drop Test Enabled**。`DROP_TEST_CELL` 为出生格 `(0,3)` 加 `(2,0)`，即 `(2,3)`。从出生点可移动后开始计时 |
+| 测试间隔 | 无 → `1.0 s` | **Drop Test Interval**，0.05～5 s；变小可加快连续生成 |
+| 单次掉落件数 | 无 → `1` | **Drop Test Amount**，1～999；设为 100 可快速复验拆堆，适用于测试点 |
+| 掉落弹散与合并 | 同格最多显示 5 张静态图标 → 独立实体随机弹散，局部超过 5 个自动合并 | `world_drops.gd` 的 `MAX_LOCAL_ENTITIES=5`、`MERGE_RADIUS_PX=48.0`、`MERGE_DURATION=0.18`、`POP_DURATION=0.36`、`SCATTER_MIN_PX=10.0`、`SCATTER_MAX_PX=24.0`、`POP_HEIGHT_MIN=12.0`、`POP_HEIGHT_MAX=18.0`、`DEFAULT_SPLIT_PIECES=5` |
+| 拾取延迟与半径 | 同格即捡 → 落地延迟 `0.14 s`、半径 `24 px` | `world_drops.gd` 的 `PICKUP_DELAY` 与 `PICKUP_RADIUS_PX`；`drop_system.gd` 按玩家脚底逻辑像素收集周围 3×3 格掉落，`item_inventory.gd` 计算实际入栏件数 |
+| 物品栏选择 | 无 → 默认第一格，滚轮首尾循环 | `hotbar.gd` 的 `selected_index`、`SLOT_KEYS` 和输入处理；点击可选任意存在的槽位。选中框资源位于 `hotbar.tscn` |
+| 高树预载 | 依视野与旧树尺寸 → 加入最大树冠和斜影的伸出量 | `chunk_world.gd` 在树影伸出范围外预留 `64 px` 跟随空间，与旧预载余量取较大者 |
+
+## 手持物格子交互与破坏参数
+
+| 参数 | 原值 → 本轮值 | 调整位置和效果 |
+| --- | --- | --- |
+| 起始物品 | 空栏 → 1 把镐子 | `chunk_world.gd` 的 `_ready()` 调用 `try_insert(PICKAXE, 1)`，开局首格入栏 |
+| 手持图标与工具尺寸 | 原统一方块/工具 15 px → 普通物品 15 px，镐子工具 `20 px` | **Player → Held Item Size**（4～32）、**Held Tool Size**（8～36 px），按玩家脚底所在排的透视倍率缩放 |
+| 物品握点 | 默认图标中心；镐子 `(0.75, 0.8)` → 镐子 `(0.8, 0.8)` | **ItemDefinition → Held Grip**，镐子覆盖值位于 `assets/items/pickaxe.tres`，归一化坐标对应木柄中线 |
+| 手部姿态与挥动 | 无 → 正、背面四帧握点；旋转角为 −8°、55°、−65°、−8° | `player_controller.gd` 的 `IDLE_GRIP_*`、`WALK_GRIPS_*`、`USE_GRIPS_*` 和 `USE_ANGLES`。右向镜像同一套姿态 |
+| 使用动画与命中时机 | 仅素材 640 ms → 单轮 0.5 s，按原时序等比提速；进入第 3 帧命中，默认距开始约 0.227 s | **Player → Use Duration**（0.15～2 s）。`player_sprite_frames.tres` 保存原帧比例；`player_controller.gd` 的 `USE_IMPACT_FRAME=2` 指定零起算的帧索引 |
+| 格框与操作距离 | 10 格 → 8 格，含边界 | **ChunkWorld → Interaction → Interaction Range Cells**（1～20 格）。挖掘、建造、右键基地和格框提示共用 |
+| 输入与镐子伤害 | 无 → 左键启动，按住重复，5 点／轮 | `chunk_world.gd` 的 `_unhandled_input()` 转交 `mining_system.gd`，数值在 **Interaction → Pickaxe Damage**（1～99） |
+| 草丛、小树、大树最大血量 | 无 → 5／20／50 | **Interaction → Grass Health、Small Tree Health、Large Tree Health**（1～999） |
+| 破坏掉落 | 无 → 草 0、小树 5、大树 15 木头 | **Interaction → Small Tree Wood、Large Tree Wood**（0～99）。木头在完成破坏的根格随机弹散生成 |
+| 树木回血 | 无 → 最后受击后 3 s 开始，每秒 1 点 | **Interaction → Tree Regeneration Delay**（0～30 s）、**Tree Regeneration Rate**（0～10 点／s） |
+| 根部血条 | 裂纹 → 根部血条 | `natural_hit_effect.gd` 的 `BAR_RECT`、`BAR_BORDER` 和 `BAR_*_COLOR`。透视前宽 24 px、高 4 px，顶部距根部 8 px，描边 1 px。仅显示仍存活且未回满的目标 |
+| 局部受损颜色 | 最大压暗 0.58、伤势倍率 1.6 → 0.78、2.0 | `forest_sprite.gdshader` 的 `mining_darkness` 与片元计算。色斑半径为宽 13 px、高 12 px。`natural_hit_effect.gd` 决定各命中部位的偏移（超过 2×2 时钳制在 `[0,1]`） |
+| 命中碎屑 | 一般 7 粒、击碎 12 粒、0.32 s → 12／20 粒、0.40 s | `mining_particles.gd`。横向初速 ±44 → ±65 px/s，竖向初速 −80～−23 → −94～−31 px/s，重力 240 px/s²。色调由 `mining_system.gd` 的 `get_prop_profile()` 按草、树、石头选择 |
+| 石头立绘大小 | 无 → 小石头原尺，大石头 1.4 倍 | `world_visuals.gd` 的 `LARGE_ROCK_VISUAL_SCALE`（样板沿用 `forest_preview.gd`）。根部是完整立绘和落影的统一透视锚点 |
+| 石头分布与补充 | 无 → 每 4×4 格的候选出现率 0.36，大石候选比例 0.28 | `chunk_generator.gd` 的 `ROCK_CANDIDATE_*` 和 `LARGE_ROCK_CHANCE`。候选组内试至多 9 个落点，旧档首次读入只在空格追加 |
+| 石头血量和掉落 | 无 → 小石 15 血／3 石头，大石 40 血／10 石头 | **ChunkWorld → Interaction → Small Rock Health、Large Rock Health、Small Rock Stone、Large Rock Stone**。两种岩石有碰撞且不回血 |
+| 树根偏移 | 占地中心 → 向下 0.25 格 | **ChunkWorld → Vegetation → Tree Root Lowering**。投影、血条、受击位置和树根同移，碰撞反向补回占地中心 |
+| 掉落弹散 | 固定 5 点弹开 → MC 风格随机弹散、飘浮与超 5 合并 | 参见上方 `world_drops.gd` 与 `drop_system.gd` 的参数表 |
+| 基地原点与占地 | 核心 2×2 + 紧贴左右柱 → 左右柱外扩 1 格且纵向错开 | `chunk_generator.gd` 的 `BASE_CENTER=(0,0)`、`BASE_FOOTPRINT=Rect2i(-1,-1,2,2)`、`BASE_PILLAR_CELLS` 与 `BASE_CHUNKS`。右键范围复用 **Interaction Range Cells** |
+| 基地立绘倍率 | 信标 2 倍、柱子 1.875 倍 → 信标 `1.65` 倍、柱子 `1.5` 倍 | `spawn_base.gd` 的 `SPIRE_VISUAL_SCALE` 与 `COLUMN_VISUAL_SCALE`，保持核心 2×2 与八柱各 1×1 碰撞不变 |
+| 信标光柱 | HUD 层静态覆盖 → `YSorted/BeamAnchor` 参与 2.5D 遮挡的动态光柱 | **ChunkWorld → Base → Base Beam Width** 为 28 px，随根部透视缩放。色调和亮度在 `base_beam.gdshader` 的 `beam_color` 与 `beam_intensity`，显示范围取决于信标本体 |
+| 初级开采器配方 | 无 → 5 石头 + 5 木头 → 1 个 | **BaseCraftPanel → Stone Cost、Wood Cost、Output Amount**。`base_craft_panel.gd` 通过 `Recipe` 结构驱动并调用混合扣料原子提交 |
+| 墙与地板配方 | 无 → 石墙 4 石头→1；木制地板 1 木头→1；石制地板 1 石头→1 | **BaseCraftPanel → Stone Wall Cost、Wood Floor Cost、Stone Floor Cost**。对应物品定义在 `assets/items/stone_wall.tres`、`wood_floor.tres`、`stone_floor.tres` |
+| 电力装置配方 | 无 → 发电机 5 铜+10 石+5 木→1；特斯拉装置 2 铜+4 石→1 | **BaseCraftPanel → Generator Copper/Stone/Wood Cost、Tesla Copper/Stone Cost**。物品定义在 `assets/items/generator.tres`、`tesla_coil.tres` |
+| 物流装置配方 | 无 → 运输装置 2 木+2 铜→1；中继站 5 木+5 铜→1 | **BaseCraftPanel → Transporter Wood/Copper Cost、Relay Wood/Copper Cost**。物品定义在 `assets/items/item_transporter.tres`、`logistics_relay.tres` |
+| 建筑与地板放置属性 | 无 → `place_category`、`requires_floor` | `assets/items/item_definition.gd`；石墙、开采器、发电机、特斯拉、运输装置、中继站均为 `STRUCTURE (2)`，地板为 `FLOOR (1)`，工厂/仓库等建筑设为 `BUILDING (3)` 且 `requires_floor = true` |
+| 石墙与地板耐久 | 无 → 石墙 25 血 / 地板 10 血 | **ChunkWorld → Interaction → Stone Wall Health、Floor Health**（1～999），不回血；镐子拆除后掉落对应原物品 1 件 |
+| 矿脉、电力与物流装置耐久 | 开采器 20 / 发电机 30 / 特斯拉 20 / 铜矿 20 → 新增 运输装置 `15` / 中继站 `20` | **ChunkWorld → Interaction → Extractor / Generator / Tesla Coil / Transporter / Relay / Copper Mine Health**（1～999） |
+| 电力传输与容量 | 无 → 传电半径 8 格 / 每台发电机带 5 台 / 采铜 6 秒 | **ChunkWorld → Power → Power Range Cells（1～24）、Generator Capacity（1～32）、Extractor Interval（0.5～30 s）** |
+| 铜矿脉与蓝水晶分布 | 铜簇概率 `0.32`、蓝水晶概率 `0.25` → 铜簇 `0.16`、蓝水晶 `0.38` | `chunk_generator.gd` 的 `COPPER_GROUP_CHANCE`、`CRYSTAL_CHUNK_CHANCE`（出生保底铜矿簇与蓝水晶保持不变） |
+| 基地仓库与吸收 | 无 → 30 格仓库，自动吸取 3 格内掉落物 | `chunk_world.gd` 的 `BASE_STORAGE_SLOTS=30`、**Logistics → Base Absorb Radius（1～8）**，存盘于 `player.save` 的 `base_slots` |
+| 物流网络与容量速度 | 无 → 正交连接 `5` 格 / 运输容量 `10` / 中继容量 `20` / 线速 `2.5` 格/秒 / 发运 `0.35s` / 吸取 `0.25s` | **ChunkWorld → Logistics → Logistics Range Cells、Transporter Capacity、Relay Capacity、Logistics Travel Speed、Logistics Send Interval、Logistics Pickup Interval** |
+| 玩家、基地与物流存档 | 仅 `player.save` → `player.save`（含 `base_slots`）+ `logistics.save` | `chunk_save.gd` 的 `read/write_player_state()`、`read/write_logistics_state()`，路径在 `user://city_wall_worlds/seed_<种子>/` |

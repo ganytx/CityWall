@@ -6,22 +6,40 @@ const PlayerController = preload("res://scenes/player/player_controller.gd")
 const SPRITE_SHADER = preload("res://scenes/forest_preview/forest_sprite.gdshader")
 const SHADOW_SHADER = preload("res://scenes/forest_preview/forest_shadow.gdshader")
 const TREE_PINE = preload("res://assets/world/forest/tree_pine.png")
+# 下标对应已存区块的变体编号。只更新素材映射，旧存档里的树占地和树的位置可直接沿用。
 const LARGE_TREES = [
-	preload("res://assets/world/forest/tree_oak.png"),
+	preload("res://assets/world/forest/tree_tall_fir.png"),
+	preload("res://assets/world/forest/tree_amber.png"),
+	preload("res://assets/world/forest/tree_tall_elm.png"),
 	preload("res://assets/world/forest/tree_amber.png"),
 ]
 const GRASSES = [
 	preload("res://assets/world/forest/grass_thin.png"),
 	preload("res://assets/world/forest/grass_moss.png"),
-	preload("res://assets/world/forest/grass_olive.png"),
-	preload("res://assets/world/forest/grass_straw.png"),
+	preload("res://assets/world/forest/grass_tall_reed.png"),
+	preload("res://assets/world/forest/grass_tall_straw.png"),
 ]
+const SMALL_ROCKS = [
+	preload("res://assets/world/forest/rock_small_gray.png"),
+	preload("res://assets/world/forest/rock_small_moss.png"),
+]
+const LARGE_ROCKS = [
+	preload("res://assets/world/forest/rock_large_gray.png"),
+	preload("res://assets/world/forest/rock_large_brown.png"),
+]
+const LARGE_ROCK_VISUAL_SCALE: float = 1.4
 
 ## 0 picks a new seed when this scene starts. Enter a shown seed to revisit it.
 @export var world_seed: int = 0
 @export_range(0.0, 1.0, 0.05) var tree_density: float = 0.68
 @export_range(0.0, 1.0, 0.05) var grass_density: float = 0.62
 @export var show_grid: bool = false
+
+@export_group("Vegetation")
+## 相对于原贴图的基础尺寸倍率。只缩放树立绘与投影，碰撞体跟随原有占格。
+@export_range(1.0, 6.0, 0.25) var tree_visual_scale: float = 1.5
+## 树根从占地中心向屏幕下方移动的距离，以一个逻辑格为单位。
+@export_range(0.0, 0.45, 0.01) var tree_root_lowering: float = 0.25
 
 @export_group("Depth")
 ## F4 compares the same seed and logical position with the basic view.
@@ -70,8 +88,10 @@ var _player_contact_polygon := PackedVector2Array()
 class PropView:
 	var placement: Layout.Placement
 	var node: Node2D
+	# 物件脚底节点可能承载碰撞。单独记录精灵，区块场景可调整绘制范围而不碰物理节点。
+	var sprite: Sprite2D
 	var shadow: Sprite2D
-	var collider: RectangleShape2D
+	var collider: CollisionShape2D
 
 
 func _ready() -> void:
@@ -121,35 +141,54 @@ func _add_placement(placement: Layout.Placement) -> PropView:
 	var view := PropView.new()
 	view.placement = placement
 	_views.append(view)
+	var texture: Texture2D = TREE_PINE
+	match placement.kind:
+		Layout.Kind.GRASS:
+			texture = GRASSES[placement.variant]
+		Layout.Kind.LARGE_TREE:
+			texture = LARGE_TREES[placement.variant % LARGE_TREES.size()]
+		Layout.Kind.SMALL_ROCK:
+			texture = SMALL_ROCKS[placement.variant]
+		Layout.Kind.LARGE_ROCK:
+			texture = LARGE_ROCKS[placement.variant]
+	var sprite := _upright_sprite(texture)
+	view.sprite = sprite
 	if not placement.is_solid():
-		var grass := _rooted_sprite(GRASSES[placement.variant])
-		grass.material = _sprite_material(grass.texture)
-		objects.add_child(grass)
-		view.node = grass
+		objects.add_child(sprite)
+		view.node = sprite
 		return view
 
-	var texture: Texture2D = TREE_PINE
-	if placement.kind == Layout.Kind.LARGE_TREE:
-		texture = LARGE_TREES[placement.variant % LARGE_TREES.size()]
-	var tree := StaticBody2D.new()
-	tree.collision_layer = 1
-	tree.collision_mask = 0
-	var sprite := _rooted_sprite(texture)
-	sprite.flip_h = placement.variant >= 2
-	sprite.material = _sprite_material(texture)
-	tree.add_child(sprite)
-	view.collider = RectangleShape2D.new()
-	var collider := CollisionShape2D.new()
-	collider.shape = view.collider
-	tree.add_child(collider)
-	objects.add_child(tree)
-	view.node = tree
+	var body := StaticBody2D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	# 放大立绘和影子时保持根部不动，碰撞尺寸仍由逻辑占地决定。
+	if placement.is_tree():
+		sprite.scale = Vector2.ONE * tree_visual_scale
+		sprite.flip_h = placement.variant >= 2
+	elif placement.kind == Layout.Kind.LARGE_ROCK:
+		sprite.scale = Vector2.ONE * LARGE_ROCK_VISUAL_SCALE
+	body.add_child(sprite)
+	view.collider = CollisionShape2D.new()
+	view.collider.shape = RectangleShape2D.new()
+	body.add_child(view.collider)
+	objects.add_child(body)
+	view.node = body
 	view.shadow = _rooted_sprite(texture)
 	view.shadow.flip_h = sprite.flip_h
 	shadows.add_child(view.shadow)
 	if not _shadow_materials.has(texture):
-		_shadow_materials[texture] = _make_shadow_material(texture.get_height())
+		var shadow_material := _make_shadow_material(texture.get_height())
+		shadow_material.set_shader_parameter("clip_tree_shadow", true)
+		_shadow_materials[texture] = shadow_material
 	return view
+
+
+## 计算所有树贴图可能达到的宽与高，区块场景据此预载远处树根和落影。
+func _tree_art_extent() -> Vector2:
+	var size := TREE_PINE.get_size()
+	for texture: Texture2D in LARGE_TREES:
+		size = size.max(texture.get_size())
+	return size * tree_visual_scale
 
 
 func _rooted_sprite(texture: Texture2D) -> Sprite2D:
@@ -160,40 +199,55 @@ func _rooted_sprite(texture: Texture2D) -> Sprite2D:
 	return sprite
 
 
+## 静态立绘用这个入口：局部原点是树根或脚底，整张贴图根据这个点等比缩放。
+## 将来的有高度物件也可复用它。地面投影会另外选用贴地材质。
+func _upright_sprite(texture: Texture2D) -> Sprite2D:
+	var sprite := _rooted_sprite(texture)
+	sprite.material = _sprite_material(texture)
+	return sprite
+
+
 func _sprite_material(texture: Texture2D) -> ShaderMaterial:
 	if _sprite_materials.has(texture):
 		return _sprite_materials[texture] as ShaderMaterial
-	var material := ShaderMaterial.new()
-	material.shader = SPRITE_SHADER
-	material.set_shader_parameter("sprite_rect", Vector4(
+	var sprite_material := ShaderMaterial.new()
+	sprite_material.shader = SPRITE_SHADER
+	sprite_material.set_shader_parameter("sprite_rect", Vector4(
 		-floorf(texture.get_width() * 0.5), -texture.get_height(),
 		texture.get_width(), texture.get_height()))
-	material.set_shader_parameter("form_shading", form_shading)
-	_set_depth_uniforms(material)
-	_sprite_materials[texture] = material
-	_depth_materials.append(material)
-	return material
+	sprite_material.set_shader_parameter("form_shading", form_shading)
+	_set_depth_uniforms(sprite_material)
+	_sprite_materials[texture] = sprite_material
+	_depth_materials.append(sprite_material)
+	return sprite_material
 
 
 func _make_shadow_material(height: float) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = SHADOW_SHADER
-	material.set_shader_parameter("silhouette_height", height)
-	material.set_shader_parameter("shadow_color", shadow_color)
-	material.set_shader_parameter("shadow_opacity", shadow_opacity)
-	_set_depth_uniforms(material)
-	_depth_materials.append(material)
-	return material
+	var shadow_material := ShaderMaterial.new()
+	shadow_material.shader = SHADOW_SHADER
+	shadow_material.set_shader_parameter("silhouette_height", height)
+	shadow_material.set_shader_parameter("shadow_color", shadow_color)
+	shadow_material.set_shader_parameter("shadow_opacity", shadow_opacity)
+	_set_depth_uniforms(shadow_material)
+	_depth_materials.append(shadow_material)
+	return shadow_material
 
 
 func _build_player_effects() -> void:
-	var material := ShaderMaterial.new()
-	material.shader = SPRITE_SHADER
-	material.set_shader_parameter("root_offset_y", -player_sprite.position.y)
+	var player_material := ShaderMaterial.new()
+	player_material.shader = SPRITE_SHADER
+	# 动画使用独立材质以匹配脚底偏移，和静态物件共用根部统一缩放规则。
+	player_material.set_shader_parameter("root_offset_y", -player_sprite.position.y)
 	# Preserve the original face and outfit shading; only atmospheric depth applies.
-	material.set_shader_parameter("form_shading", 0.0)
-	player_sprite.material = material
-	_depth_materials.append(material)
+	player_material.set_shader_parameter("form_shading", 0.0)
+	player_sprite.material = player_material
+	_depth_materials.append(player_material)
+	# 手持图元以角色脚底为节点原点，因此使用同套透视和空气色，根部偏移为 0。
+	var held_material := ShaderMaterial.new()
+	held_material.shader = SPRITE_SHADER
+	held_material.set_shader_parameter("form_shading", 0.0)
+	player.held_visual.material = held_material
+	_depth_materials.append(held_material)
 	_player_shadow = AnimatedSprite2D.new()
 	_player_shadow.name = "ProjectedShadow"
 	_player_shadow.sprite_frames = player_sprite.sprite_frames
@@ -248,13 +302,25 @@ func _apply_depth_mode() -> void:
 	seed_label.text = "种子 %d · WASD 移动 · F3 格子 · F4 %s" % [seed_value, mode]
 
 
+## 立绘、投影、景深排序和受击反馈都从这一处取得显示根点。
+func _prop_root_at(placement: Layout.Placement, ground_corner: Vector2) -> Vector2:
+	var center := ground_corner + Vector2(placement.cells.size) * Layout.CELL_SIZE * 0.5
+	if placement.is_tree():
+		center.y += Layout.CELL_SIZE * tree_root_lowering
+	return projection.ground_to_view(center)
+
+
 func _project_prop(view: PropView, grounding: Vector2) -> void:
-	var extent := Vector2(view.placement.cells.size * Layout.CELL_SIZE)
-	view.node.position = projection.ground_to_view(grounding + extent * 0.5)
+	view.node.position = _prop_root_at(view.placement, grounding)
 	view.node.reset_physics_interpolation()
 	if view.collider == null:
 		return
-	view.collider.size = projection.ground_to_view(extent)
+	# 节点原点跟着立绘根部排序，子碰撞形状偏移回占地中心，圆形玩家仍撞到原格边。
+	var extent := Vector2(view.placement.cells.size * Layout.CELL_SIZE)
+	var collision_center := projection.ground_to_view(grounding + extent * 0.5)
+	view.collider.position = collision_center - view.node.position
+	var collision_shape := view.collider.shape as RectangleShape2D
+	collision_shape.size = projection.ground_to_view(extent)
 	if depth_enabled:
 		view.shadow.material = _shadow_materials[view.shadow.texture]
 		view.shadow.self_modulate = Color.WHITE
@@ -264,6 +330,8 @@ func _project_prop(view: PropView, grounding: Vector2) -> void:
 		view.shadow.self_modulate = Color(0.13, 0.20, 0.33, 0.30)
 		view.shadow.transform = Transform2D(
 			Vector2(0.90, 0.0), Vector2(-0.58, -0.30), view.node.position)
+	# 用局部缩放保留投影根点，只增大影子的基向量。
+	view.shadow.transform = view.shadow.transform.scaled_local(view.sprite.scale)
 	view.shadow.reset_physics_interpolation()
 
 
@@ -276,8 +344,8 @@ func _project_player(grounding: Vector2) -> void:
 
 
 func _apply_depth_materials() -> void:
-	for material in _depth_materials:
-		_set_depth_uniforms(material)
+	for depth_material in _depth_materials:
+		_set_depth_uniforms(depth_material)
 	_player_shadow.visible = depth_enabled
 	_player_shadow.transform = _shadow_transform(Vector2.ZERO) * player_sprite.transform
 	_player_shadow.reset_physics_interpolation()
@@ -290,11 +358,11 @@ func _apply_depth_materials() -> void:
 	contacts.queue_redraw()
 
 
-func _set_depth_uniforms(material: ShaderMaterial) -> void:
-	material.set_shader_parameter("depth_enabled", depth_enabled)
-	material.set_shader_parameter("haze_strength", haze_strength)
-	material.set_shader_parameter("haze_color", haze_color)
-	material.set_shader_parameter("near_shade", near_shade)
+func _set_depth_uniforms(depth_material: ShaderMaterial) -> void:
+	depth_material.set_shader_parameter("depth_enabled", depth_enabled)
+	depth_material.set_shader_parameter("haze_strength", haze_strength)
+	depth_material.set_shader_parameter("haze_color", haze_color)
+	depth_material.set_shader_parameter("near_shade", near_shade)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -330,9 +398,9 @@ func _process(_delta: float) -> void:
 func _update_atmosphere() -> void:
 	var center := camera.get_screen_center_position()
 	var height := get_viewport_rect().size.y / camera.zoom.y
-	for material in _depth_materials:
-		material.set_shader_parameter("view_center", center)
-		material.set_shader_parameter("view_height", height)
+	for depth_material in _depth_materials:
+		depth_material.set_shader_parameter("view_center", center)
+		depth_material.set_shader_parameter("view_height", height)
 
 
 func _sync_player_shadow() -> void:

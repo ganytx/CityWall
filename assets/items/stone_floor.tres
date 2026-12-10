@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/stone_floor.png" id="2_stone_floor"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"stone_floor"
+display_name = "石制地板"
+icon = ExtResource("2_stone_floor")
+place_category = 1

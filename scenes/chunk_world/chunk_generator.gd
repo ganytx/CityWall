@@ -6,13 +6,41 @@ const CELL_SIZE: int = Layout.CELL_SIZE
 const SIDE: int = 16
 const PIXELS: int = SIDE * CELL_SIZE
 const MASK_SIDE: int = SIDE + 2
-const SPAWN_CELL := Vector2i(8, 8)
-const SPAWN_CLEAR := Rect2i(SPAWN_CELL - Vector2i(2, 2), Vector2i(5, 5))
+## 信标轴线在整数格交点 (0,0)，四个核心格分别位于原点两侧。唯一生成归属为区块 (0,0)。
+const BASE_CENTER := Vector2i.ZERO
+const BASE_CHUNK := Vector2i.ZERO
+const BASE_CHUNKS := [
+	Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0),
+]
+const BASE_FOOTPRINT := Rect2i(-1, -1, 2, 2)
+## 八根柱子各自占一格：南北两对留出两格主入口，左右两对各向外拉开一格且纵向留出侧向通道。
+const BASE_PILLAR_CELLS := [
+	Vector2i(-2, -3), Vector2i(1, -3), Vector2i(-2, 2), Vector2i(1, 2),
+	Vector2i(-4, -2), Vector2i(-4, 1), Vector2i(3, -2), Vector2i(3, 1),
+]
+const SPAWN_CELL := Vector2i(0, 3)
+## 覆盖加宽后的柱阵、南侧出生点（0,3）和木头测试格（2,3），避免生成物占住基地或开局通道。
+const SPAWN_CLEAR := Rect2i(-4, -3, 9, 8)
+## 出生点附近保底资源：西侧一颗蓝水晶、东侧一簇铜矿脉，避开基地、柱阵与出生通道。
+const SPAWN_BLUE_CRYSTAL := Vector2i(-3, 3)
+const SPAWN_COPPER_CELLS := [
+	Vector2i(4, 2), Vector2i(4, 3), Vector2i(4, 4), Vector2i(3, 4),
+]
+const COPPER_GROUP_SIDE: int = 8
+const COPPER_GROUP_CHANCE: float = 0.16
+const CRYSTAL_CHUNK_CHANCE: float = 0.38
 const JUNGLE: StringName = &"jungle"
+const ROCK_CANDIDATE_SIDE: int = 4
+const ROCK_CANDIDATE_CHANCE: float = 0.36
+const LARGE_ROCK_CHANCE: float = 0.28
+
+enum DepositKind { NONE = 0, COPPER_ORE = 1, BLUE_CRYSTAL = 2 }
 
 # 每种用途分配稳定编号。地表、树和草各自取样，改变一类规则不会因随机数读取顺序影响其它类。
 enum Channel { OPENING = 11, PATCH = 12, DETAIL = 13, TREE_X = 21, TREE_Y = 22,
-	TREE_PRESENCE = 23, TREE_SIZE = 24, TREE_ART = 25, GRASS_PRESENCE = 31, GRASS_ART = 32 }
+	TREE_PRESENCE = 23, TREE_SIZE = 24, TREE_ART = 25, GRASS_PRESENCE = 31, GRASS_ART = 32,
+	ROCK_PRESENCE = 41, ROCK_OFFSET = 42, ROCK_SIZE = 43, ROCK_ART = 44,
+	COPPER_PRESENCE = 51, COPPER_SHAPE = 52, CRYSTAL_PRESENCE = 53, CRYSTAL_POS = 54 }
 
 class Chunk:
 	var origin: Vector2i
@@ -20,9 +48,18 @@ class Chunk:
 	var moss := PackedByteArray()
 	var tree_index := PackedByteArray()
 	var grass := PackedByteArray()
+	# 石头整块归属单一区块。存档保存根格记录，读取时重建下面的本地占格索引。
+	var rock_index := PackedByteArray()
+	var rocks: Array[Layout.Placement] = []
+	var rocks_initialized: bool = false
 	var cell_payloads: Dictionary[int, PackedByteArray] = {}
+	# 破坏记录归属物件左上根格。跨区块树的生成快照留在原处供校验和查找归属。
+	var removed_nature: Dictionary[int, bool] = {}
 	# 包含跨界伸入的树，用于本区块占格查询。只有左上格所在区块负责创建精灵和碰撞。
 	var trees: Array[Layout.Placement] = []
+
+	func _init() -> void:
+		rock_index.resize(SIDE * SIDE)
 
 	func moss_at(local: Vector2i) -> float:
 		return moss[(local.y + 1) * MASK_SIDE + local.x + 1] / 255.0
@@ -32,10 +69,31 @@ class Chunk:
 		var tree_id := tree_index[index]
 		if tree_id > 0:
 			return trees[tree_id - 1]
+		var rock_id := rock_index[index]
+		if rock_id > 0:
+			return rocks[rock_id - 1]
 		var variant := grass[index] - 1
 		if variant < 0:
 			return null
 		return Layout.Placement.new(Layout.Kind.GRASS, Rect2i(origin + local, Vector2i.ONE), variant)
+
+	## 创建与读档共用占地校验。完全检查后再登记，失败时区块的占格表不会只写入一部分。
+	func try_add_rock(rock: Layout.Placement, require_empty_payload: bool = false) -> bool:
+		var local := Rect2i(rock.cells.position - origin, rock.cells.size)
+		if not Rect2i(Vector2i.ZERO, Vector2i(SIDE, SIDE)).encloses(local) or rocks.size() >= 255:
+			return false
+		for y in range(local.position.y, local.end.y):
+			for x in range(local.position.x, local.end.x):
+				var index := y * SIDE + x
+				if tree_index[index] != 0 or grass[index] != 0 or rock_index[index] != 0:
+					return false
+				if require_empty_payload and cell_payloads.has(index):
+					return false
+		rocks.append(rock)
+		for y in range(local.position.y, local.end.y):
+			for x in range(local.position.x, local.end.x):
+				rock_index[y * SIDE + x] = rocks.size()
+		return true
 
 
 var seed_value: int
@@ -64,8 +122,13 @@ static func biome_at(_cell: Vector2i) -> StringName:
 	return JUNGLE
 
 
+## 展示层从生成坐标获得基地；不依赖档里有没有摆设记录，跨四区块也只实例化一次。
+static func spawn_base_at(coordinate: Vector2i) -> Rect2i:
+	return BASE_FOOTPRINT if coordinate == BASE_CHUNK else Rect2i()
+
+
 func generate_chunk(coordinate: Vector2i) -> Chunk:
-	# 先得到地表，再登记树的完整占地，最后才在剩余格生成草。结果可直接写入存档。
+	# 先得到地表并登记树的完整占地，再在剩余格生成草。
 	var chunk := Chunk.new()
 	chunk.origin = coordinate * SIDE
 	chunk.moss = _build_moss(chunk.origin)
@@ -73,6 +136,7 @@ func generate_chunk(coordinate: Vector2i) -> Chunk:
 	chunk.grass.resize(SIDE * SIDE)
 	_place_trees(chunk)
 	_place_grass(chunk)
+	place_rocks(chunk)
 	return chunk
 
 
@@ -198,3 +262,74 @@ func _place_grass(chunk: Chunk) -> void:
 				var roll := _word(cell, Channel.GRASS_ART)
 				var variant := roll % 3 if moss > 0.52 else 2 + (roll & 1)
 				chunk.grass[i] = variant + 1
+
+
+## 新区块和旧档升级共用同一过程。候选组只在区块内部落地，载入顺序不会影响占格。
+func place_rocks(chunk: Chunk) -> void:
+	if chunk.rocks_initialized:
+		return
+	for y in range(0, SIDE, ROCK_CANDIDATE_SIDE):
+		for x in range(0, SIDE, ROCK_CANDIDATE_SIDE):
+			var group := chunk.origin + Vector2i(x, y)
+			if _unit(group, Channel.ROCK_PRESENCE) >= ROCK_CANDIDATE_CHANCE:
+				continue
+			var kind := Layout.Kind.LARGE_ROCK if _unit(group, Channel.ROCK_SIZE) < LARGE_ROCK_CHANCE else Layout.Kind.SMALL_ROCK
+			var footprint_size := Layout.footprint_size(kind)
+			var variant := _word(group, Channel.ROCK_ART) & 1
+			var start := _word(group, Channel.ROCK_OFFSET) % 9
+			# 种子给出首次尝试位置。被树、草或建设占用时，尝试同组的其余位置。
+			for i in range(9):
+				var position_index := (start + i) % 9
+				@warning_ignore("integer_division")
+				var root := group + Vector2i(position_index % 3, position_index / 3)
+				var footprint := Rect2i(root, footprint_size)
+				if footprint.intersects(SPAWN_CLEAR):
+					continue
+				if chunk.try_add_rock(Layout.Placement.new(kind, footprint, variant), true):
+					break
+	# 空结果也标为已处理，避免反复尝试补生成或在挖掉后重生。
+	chunk.rocks_initialized = true
+
+
+## 无状态查询绝对世界格是否生成铜矿脉或蓝水晶；兼容已有旧区块存档且不随加载顺序变化。
+func deposit_at(world_cell: Vector2i) -> int:
+	if world_cell == SPAWN_BLUE_CRYSTAL:
+		return DepositKind.BLUE_CRYSTAL
+	if world_cell in SPAWN_COPPER_CELLS:
+		return DepositKind.COPPER_ORE
+	if SPAWN_CLEAR.has_point(world_cell):
+		return DepositKind.NONE
+
+	# 铜矿按 8×8 格组采样成簇（3～5 格），保持在组内 [1..6] 避免跨组粘连。
+	var group := Vector2i(floor_div(world_cell.x, COPPER_GROUP_SIDE), floor_div(world_cell.y, COPPER_GROUP_SIDE))
+	if _unit(group, Channel.COPPER_PRESENCE) < COPPER_GROUP_CHANCE:
+		var shape_roll := _word(group, Channel.COPPER_SHAPE)
+		var ox := 1 + (shape_roll % 5)
+		var oy := 1 + ((shape_roll >> 4) % 5)
+		var base := group * COPPER_GROUP_SIDE + Vector2i(ox, oy)
+		var rel := world_cell - base
+		var shape_id := (shape_roll >> 8) & 3
+		if _copper_shape_has(shape_id, rel):
+			return DepositKind.COPPER_ORE
+
+	# 蓝水晶较为稀有，按 16×16 区块概率生成 1 格。
+	var chunk_coord := cell_to_chunk(world_cell)
+	if _unit(chunk_coord, Channel.CRYSTAL_PRESENCE) < CRYSTAL_CHUNK_CHANCE:
+		var pos_roll := _word(chunk_coord, Channel.CRYSTAL_POS)
+		var lx := 2 + (pos_roll % 12)
+		var ly := 2 + ((pos_roll >> 8) % 12)
+		if world_cell == chunk_coord * SIDE + Vector2i(lx, ly):
+			return DepositKind.BLUE_CRYSTAL
+	return DepositKind.NONE
+
+
+func _copper_shape_has(shape_id: int, rel: Vector2i) -> bool:
+	match shape_id:
+		0:
+			return rel.x >= 0 and rel.x <= 1 and rel.y >= 0 and rel.y <= 1
+		1:
+			return rel in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1)]
+		2:
+			return rel in [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, 2), Vector2i(0, 2)]
+		_:
+			return rel in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)]

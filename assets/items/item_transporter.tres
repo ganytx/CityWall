@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/item_transporter.png" id="2_transporter"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"item_transporter"
+display_name = "物品运输装置"
+icon = ExtResource("2_transporter")
+place_category = 2

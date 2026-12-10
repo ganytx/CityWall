@@ -13,7 +13,8 @@ const TREE_CANDIDATE_STEP: int = 3
 const LARGE_TREE_CHANCE: float = 0.42
 const TREE_MIN_MOSS: float = 0.56
 
-enum Kind { GRASS, SMALL_TREE, LARGE_TREE }
+# 已有存档使用前三个编号，新增物件追加到末尾。
+enum Kind { GRASS, SMALL_TREE, LARGE_TREE, SMALL_ROCK, LARGE_ROCK }
 
 class Placement:
 	var kind: Kind
@@ -27,6 +28,12 @@ class Placement:
 
 	func is_solid() -> bool:
 		return kind != Kind.GRASS
+
+	func is_tree() -> bool:
+		return kind == Kind.SMALL_TREE or kind == Kind.LARGE_TREE
+
+	func is_rock() -> bool:
+		return kind == Kind.SMALL_ROCK or kind == Kind.LARGE_ROCK
 
 
 var terrain := PackedFloat32Array()
@@ -99,8 +106,7 @@ static func _index(cell: Vector2i) -> int:
 
 
 func _try_place(cell: Vector2i, kind: Kind, variant: int) -> bool:
-	var footprint := Vector2i(2, 2) if kind == Kind.LARGE_TREE else Vector2i.ONE
-	var cells := Rect2i(cell, footprint)
+	var cells := Rect2i(cell, footprint_size(kind))
 	if not BOUNDS.encloses(cells) or SPAWN_CLEAR.intersects(cells):
 		return false
 
@@ -117,3 +123,7 @@ func _try_place(cell: Vector2i, kind: Kind, variant: int) -> bool:
 		for x in range(cells.position.x, cells.end.x):
 			occupancy[_index(Vector2i(x, y))] = placements.size()
 	return true
+
+
+static func footprint_size(kind: Kind) -> Vector2i:
+	return Vector2i(2, 2) if kind == Kind.LARGE_TREE or kind == Kind.LARGE_ROCK else Vector2i.ONE

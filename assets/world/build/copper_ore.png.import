@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djvend0jjx4g4"
-path="res://.godot/imported/tree_oak.png-e495974a48a8c8121125f91a40a33554.ctex"
+uid="uid://c8sa2wg5lp72u"
+path="res://.godot/imported/copper_ore.png-d4755f212fe1f54679743e85b1d09cd8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/world/forest/tree_oak.png"
-dest_files=["res://.godot/imported/tree_oak.png-e495974a48a8c8121125f91a40a33554.ctex"]
+source_file="res://assets/world/build/copper_ore.png"
+dest_files=["res://.godot/imported/copper_ore.png-d4755f212fe1f54679743e85b1d09cd8.ctex"]
 
 [params]
 
