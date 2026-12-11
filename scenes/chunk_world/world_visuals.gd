@@ -4,6 +4,8 @@ extends RefCounted
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
+const ItemDefinition = preload("res://assets/items/item_definition.gd")
+const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const SPRITE_SHADER = preload("res://scenes/forest_preview/forest_sprite.gdshader")
 const SHADOW_SHADER = preload("res://scenes/forest_preview/forest_shadow.gdshader")
 const TREE_PINE = preload("res://assets/world/forest/tree_pine.png")
@@ -35,6 +37,7 @@ const CONTACT_SEGMENTS: int = 16
 
 class PropView:
 	var placement: Layout.Placement
+	var biome_id: int = 0
 	var node: Node2D
 	# 物件脚底节点可能承载碰撞。单独记录精灵，区块场景可调整绘制范围而不碰物理节点。
 	var sprite: Sprite2D
@@ -69,6 +72,27 @@ var _all_shadow_materials: Array[ShaderMaterial] = []
 var _sprite_materials: Dictionary = {}
 var _shadow_materials: Dictionary = {}
 var _contact_unit_circle := PackedVector2Array()
+var _lighting_cache_ready: bool = false
+var _last_tint_add := Color.BLACK
+var _last_haze_col := Color.BLACK
+var _last_haze_str: float = -1.0
+var _last_sun: float = 999.0
+var _last_hi_tint := Color.BLACK
+var _last_sh_tint := Color.BLACK
+var _last_sh_col := Color.BLACK
+var _last_sh_op: float = -1.0
+var _last_shade_levels: float = -1.0
+var _last_normal_str: float = -1.0
+var _plains_trees: Array[Texture2D] = []
+var _plains_grass: Array[Texture2D] = []
+var _plains_small_rocks: Array[Texture2D] = []
+var _snow_trees: Array[Texture2D] = []
+var _snow_grass: Array[Texture2D] = []
+var _snow_small_rocks: Array[Texture2D] = []
+var _snow_large_rocks: Array[Texture2D] = []
+var _desert_grass: Array[Texture2D] = []
+var _desert_small_rocks: Array[Texture2D] = []
+var _desert_large_rocks: Array[Texture2D] = []
 
 
 func _init() -> void:
@@ -77,6 +101,45 @@ func _init() -> void:
 	for i in range(CONTACT_SEGMENTS):
 		var angle := TAU * float(i) / float(CONTACT_SEGMENTS)
 		_contact_unit_circle[i] = Vector2(cos(angle), sin(angle))
+	_load_biome_textures()
+
+
+static func _load_biome_tex(res_path: String, fallback: Texture2D) -> Texture2D:
+	var tex := ItemDefinition.load_texture_from_res(res_path)
+	return tex if tex != null else fallback
+
+
+func _load_biome_textures() -> void:
+	var p_oak := _load_biome_tex("res://assets/world/biomes/plains/tree_oak.png", TREE_PINE)
+	var p_birch := _load_biome_tex("res://assets/world/biomes/plains/tree_birch.png", LARGE_TREES[2])
+	_plains_trees = [p_oak, p_birch, p_oak, p_birch]
+	var p_g0 := _load_biome_tex("res://assets/world/biomes/plains/grass_meadow.png", GRASSES[0])
+	var p_g1 := _load_biome_tex("res://assets/world/biomes/plains/grass_reed.png", GRASSES[2])
+	var p_g2 := _load_biome_tex("res://assets/world/biomes/plains/plains_shrub.png", GRASSES[1])
+	_plains_grass = [p_g0, p_g1, p_g2, p_g0]
+	var p_rs := _load_biome_tex("res://assets/world/biomes/plains/rock_plains_small.png", SMALL_ROCKS[0])
+	_plains_small_rocks = [p_rs, p_rs]
+
+	var s_spruce := _load_biome_tex("res://assets/world/biomes/snow/tree_snow_spruce.png", LARGE_TREES[0])
+	var s_pine := _load_biome_tex("res://assets/world/biomes/snow/tree_frost_pine.png", TREE_PINE)
+	_snow_trees = [s_spruce, s_pine, s_spruce, s_pine]
+	var s_g0 := _load_biome_tex("res://assets/world/biomes/snow/snow_grass.png", GRASSES[0])
+	var s_g1 := _load_biome_tex("res://assets/world/biomes/snow/snow_shrub.png", GRASSES[1])
+	_snow_grass = [s_g0, s_g1, s_g0, s_g1]
+	var s_rs := _load_biome_tex("res://assets/world/biomes/snow/rock_snow_small.png", SMALL_ROCKS[0])
+	var s_rl := _load_biome_tex("res://assets/world/biomes/snow/rock_snow_large.png", LARGE_ROCKS[0])
+	_snow_small_rocks = [s_rs, s_rs]
+	_snow_large_rocks = [s_rl, s_rl]
+
+	var d_g0 := _load_biome_tex("res://assets/world/biomes/desert/desert_grass.png", GRASSES[3])
+	var d_g1 := _load_biome_tex("res://assets/world/biomes/desert/desert_bush.png", GRASSES[1])
+	var d_g2 := _load_biome_tex("res://assets/world/biomes/desert/desert_snag.png", GRASSES[3])
+	_desert_grass = [d_g0, d_g0, d_g1, d_g2]
+	var d_rs := _load_biome_tex("res://assets/world/biomes/desert/rock_sand_small.png", SMALL_ROCKS[0])
+	var d_rl0 := _load_biome_tex("res://assets/world/biomes/desert/rock_sand_outcrop.png", LARGE_ROCKS[1])
+	var d_rl1 := _load_biome_tex("res://assets/world/biomes/desert/rock_sand_large.png", LARGE_ROCKS[1])
+	_desert_small_rocks = [d_rs, d_rs]
+	_desert_large_rocks = [d_rl0, d_rl1]
 
 
 static func kind_name(kind: Layout.Kind) -> StringName:
@@ -138,44 +201,90 @@ func _set_sprite_light_uniforms(shader_material: ShaderMaterial) -> void:
 
 
 ## 将昼夜系统当前采样到的雾色、日照方向、分档光参数与斜影强度同步到在场材质（全局暗化由 WorldModulate 承担）。
-func apply_time_lighting(sample: Dictionary) -> void:
+func apply_time_lighting(sample: Dictionary, force_refresh: bool = false) -> void:
 	ambient_light = sample["ambient_light"]
 	ambient_tint_add = sample["ambient_tint_add"]
-	haze_color = sample.get("haze_color_shader", sample["haze_color"])
-	haze_strength = float(sample["haze_strength"])
-	sun_side = float(sample["sun_side"])
-	light_highlight_tint = sample["light_highlight_tint"]
-	light_shade_tint = sample["light_shade_tint"]
+	var next_haze: Color = sample.get("haze_color_shader", sample["haze_color"])
+	var next_haze_str := float(sample["haze_strength"])
+	var next_sun := float(sample["sun_side"])
+	var next_hi: Color = sample["light_highlight_tint"]
+	var next_sh: Color = sample["light_shade_tint"]
+	var next_sh_col: Color = sample["shadow_color"]
+	var next_sh_op := float(sample["shadow_opacity"])
+
+	haze_color = next_haze
+	haze_strength = next_haze_str
+	sun_side = next_sun
+	light_highlight_tint = next_hi
+	light_shade_tint = next_sh
 	shadow_slant = float(sample["shadow_slant"])
 	shadow_length = float(sample["shadow_length"])
-	shadow_opacity = float(sample["shadow_opacity"])
-	shadow_color = sample["shadow_color"]
+	shadow_opacity = next_sh_op
+	shadow_color = next_sh_col
 	contact_shadow_opacity = float(sample["contact_shadow_opacity"])
 
-	for depth_material in _depth_materials:
-		if depth_material == null:
-			continue
-		depth_material.set_shader_parameter("ambient_light", Color.WHITE)
-		depth_material.set_shader_parameter("ambient_tint_add", ambient_tint_add)
-		depth_material.set_shader_parameter("haze_color", haze_color)
-		depth_material.set_shader_parameter("haze_strength", haze_strength)
+	var depth_dirty := force_refresh or not _lighting_cache_ready or (
+		not _color_close(ambient_tint_add, _last_tint_add)
+		or not _color_close(haze_color, _last_haze_col)
+		or absf(haze_strength - _last_haze_str) > 0.0008
+	)
+	var lit_dirty := force_refresh or not _lighting_cache_ready or (
+		absf(light_shade_levels - _last_shade_levels) > 0.0008
+		or absf(light_normal_strength - _last_normal_str) > 0.0008
+	)
+	var sprite_dirty := force_refresh or not _lighting_cache_ready or (
+		absf(sun_side - _last_sun) > 0.0008
+		or not _color_close(light_highlight_tint, _last_hi_tint)
+		or not _color_close(light_shade_tint, _last_sh_tint)
+	)
+	var shadow_dirty := force_refresh or not _lighting_cache_ready or (
+		not _color_close(shadow_color, _last_sh_col)
+		or absf(shadow_opacity - _last_sh_op) > 0.0008
+	)
 
-	for lit_material in _all_lit_materials:
-		if lit_material == null:
-			continue
-		lit_material.set_shader_parameter("light_shade_levels", light_shade_levels)
-		lit_material.set_shader_parameter("normal_strength", light_normal_strength)
+	if depth_dirty:
+		_last_tint_add = ambient_tint_add
+		_last_haze_col = haze_color
+		_last_haze_str = haze_strength
+		for depth_material in _depth_materials:
+			if depth_material == null:
+				continue
+			depth_material.set_shader_parameter("ambient_light", Color.WHITE)
+			depth_material.set_shader_parameter("ambient_tint_add", ambient_tint_add)
+			depth_material.set_shader_parameter("haze_color", haze_color)
+			depth_material.set_shader_parameter("haze_strength", haze_strength)
 
-	for sprite_material in _all_sprite_materials:
-		if sprite_material == null:
-			continue
-		_set_sprite_light_uniforms(sprite_material)
+	if lit_dirty:
+		_last_shade_levels = light_shade_levels
+		_last_normal_str = light_normal_strength
+		for lit_material in _all_lit_materials:
+			if lit_material == null:
+				continue
+			lit_material.set_shader_parameter("light_shade_levels", light_shade_levels)
+			lit_material.set_shader_parameter("normal_strength", light_normal_strength)
 
-	for shadow_material in _all_shadow_materials:
-		if shadow_material == null:
-			continue
-		shadow_material.set_shader_parameter("shadow_color", shadow_color)
-		shadow_material.set_shader_parameter("shadow_opacity", shadow_opacity)
+	if sprite_dirty:
+		_last_sun = sun_side
+		_last_hi_tint = light_highlight_tint
+		_last_sh_tint = light_shade_tint
+		for sprite_material in _all_sprite_materials:
+			if sprite_material == null:
+				continue
+			_set_sprite_light_uniforms(sprite_material)
+
+	if shadow_dirty:
+		_last_sh_col = shadow_color
+		_last_sh_op = shadow_opacity
+		for shadow_material in _all_shadow_materials:
+			if shadow_material == null:
+				continue
+			shadow_material.set_shader_parameter("shadow_color", shadow_color)
+			shadow_material.set_shader_parameter("shadow_opacity", shadow_opacity)
+	_lighting_cache_ready = true
+
+
+static func _color_close(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) <= 0.0008 and absf(a.g - b.g) <= 0.0008 and absf(a.b - b.b) <= 0.0008
 
 
 func apply_depth_materials(perspective_rate: float) -> void:
@@ -194,11 +303,15 @@ func update_atmosphere(center: Vector2, height: float) -> void:
 		depth_material.set_shader_parameter("view_height", height)
 
 
-## 计算所有树贴图可能达到的宽与高，区块场景据此预载远处树根和落影。
+## 计算所有生态树贴图可能达到的宽与高，区块场景据此预载远处树根和落影。
 func tree_art_extent() -> Vector2:
 	var size := TREE_PINE.get_size()
 	for texture: Texture2D in LARGE_TREES:
 		size = size.max(texture.get_size())
+	for texture: Texture2D in _plains_trees:
+		size = size.max(texture.get_size() * 1.22)
+	for texture: Texture2D in _snow_trees:
+		size = size.max(texture.get_size() * 1.22)
 	return size * tree_visual_scale
 
 
@@ -256,22 +369,67 @@ func prop_root_at(placement: Layout.Placement, ground_corner: Vector2, projectio
 	return projection.ground_to_view(center)
 
 
-func create_prop(placement: Layout.Placement, objects_layer: Node2D, shadows_layer: Node2D, perspective_rate: float) -> PropView:
-	var view := PropView.new()
-	view.placement = placement
-	var texture: Texture2D = TREE_PINE
+func _resolve_prop_texture(placement: Layout.Placement, biome_id: int) -> Texture2D:
+	var v := maxi(0, placement.variant)
 	match placement.kind:
 		Layout.Kind.GRASS:
-			texture = GRASSES[placement.variant]
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return _plains_grass[v % _plains_grass.size()]
+				Generator.BiomeId.SNOW:
+					return _snow_grass[v % _snow_grass.size()]
+				Generator.BiomeId.DESERT:
+					return _desert_grass[v % _desert_grass.size()]
+				_:
+					return GRASSES[v % GRASSES.size()]
+		Layout.Kind.SMALL_TREE:
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return _plains_trees[v % _plains_trees.size()]
+				Generator.BiomeId.SNOW:
+					return _snow_trees[v % _snow_trees.size()]
+				_:
+					return TREE_PINE
 		Layout.Kind.LARGE_TREE:
-			texture = LARGE_TREES[placement.variant % LARGE_TREES.size()]
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return _plains_trees[v % _plains_trees.size()]
+				Generator.BiomeId.SNOW:
+					return _snow_trees[v % _snow_trees.size()]
+				_:
+					return LARGE_TREES[v % LARGE_TREES.size()]
 		Layout.Kind.SMALL_ROCK:
-			texture = SMALL_ROCKS[placement.variant]
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return _plains_small_rocks[v % _plains_small_rocks.size()]
+				Generator.BiomeId.SNOW:
+					return _snow_small_rocks[v % _snow_small_rocks.size()]
+				Generator.BiomeId.DESERT:
+					return _desert_small_rocks[v % _desert_small_rocks.size()]
+				_:
+					return SMALL_ROCKS[v % SMALL_ROCKS.size()]
 		Layout.Kind.LARGE_ROCK:
-			texture = LARGE_ROCKS[placement.variant]
+			match biome_id:
+				Generator.BiomeId.SNOW:
+					return _snow_large_rocks[v % _snow_large_rocks.size()]
+				Generator.BiomeId.DESERT:
+					return _desert_large_rocks[v % _desert_large_rocks.size()]
+				_:
+					return LARGE_ROCKS[v % LARGE_ROCKS.size()]
+		_:
+			return TREE_PINE
+
+
+func create_prop(placement: Layout.Placement, objects_layer: Node2D, shadows_layer: Node2D, perspective_rate: float, biome_id: int = 0) -> PropView:
+	var view := PropView.new()
+	view.placement = placement
+	view.biome_id = biome_id
+	var texture: Texture2D = _resolve_prop_texture(placement, biome_id)
 	var sprite := upright_sprite(texture, perspective_rate)
 	view.sprite = sprite
 	if not placement.is_solid():
+		if biome_id != Generator.BiomeId.FOREST:
+			sprite.flip_h = (placement.variant & 1) == 1
 		objects_layer.add_child(sprite)
 		view.node = sprite
 		return view
@@ -281,10 +439,17 @@ func create_prop(placement: Layout.Placement, objects_layer: Node2D, shadows_lay
 	body.collision_mask = 0
 	# 放大立绘和影子时保持根部不动，碰撞尺寸仍由逻辑占地决定。
 	if placement.is_tree():
-		sprite.scale = Vector2.ONE * tree_visual_scale
+		var scale_factor := tree_visual_scale
+		if biome_id == Generator.BiomeId.PLAINS or biome_id == Generator.BiomeId.SNOW:
+			scale_factor = tree_visual_scale * (1.22 if placement.kind == Layout.Kind.LARGE_TREE else 0.92)
+		sprite.scale = Vector2.ONE * scale_factor
 		sprite.flip_h = placement.variant >= 2
 	elif placement.kind == Layout.Kind.LARGE_ROCK:
-		sprite.scale = Vector2.ONE * LARGE_ROCK_VISUAL_SCALE
+		sprite.scale = Vector2.ONE * (1.25 if biome_id == Generator.BiomeId.DESERT else LARGE_ROCK_VISUAL_SCALE)
+		if biome_id != Generator.BiomeId.FOREST:
+			sprite.flip_h = (placement.variant & 1) == 1
+	elif placement.kind == Layout.Kind.SMALL_ROCK and biome_id != Generator.BiomeId.FOREST:
+		sprite.flip_h = (placement.variant & 1) == 1
 	body.add_child(sprite)
 	view.collider = CollisionShape2D.new()
 	view.collider.shape = RectangleShape2D.new()
@@ -316,19 +481,40 @@ func project_prop(view: PropView, grounding: Vector2, projection: WorldProjectio
 	update_prop_shadow_transform(view, projection.y_scale)
 
 
+static func _is_rock_kind(kind: Layout.Kind) -> bool:
+	return kind == Layout.Kind.SMALL_ROCK or kind == Layout.Kind.LARGE_ROCK
+
+
+static func _rock_shadow_lift(view: PropView) -> float:
+	if view == null or view.placement == null or not _is_rock_kind(view.placement.kind):
+		return 0.0
+	if view.sprite == null or view.sprite.texture == null:
+		return 0.0
+	return float(view.sprite.texture.get_height()) * 0.24 * view.sprite.scale.y
+
+
+static func _rock_contact_lift(view: PropView) -> float:
+	if view == null or view.placement == null or not _is_rock_kind(view.placement.kind):
+		return 0.0
+	if view.sprite == null or view.sprite.texture == null:
+		return 0.0
+	return float(view.sprite.texture.get_height()) * 0.16 * view.sprite.scale.y
+
+
 ## 仅更新实体物件（树/石）的地面斜影矩阵，用于昼夜日影平滑扫动而不重建节点。
 func update_prop_shadow_transform(view: PropView, y_scale: float) -> void:
 	if view.shadow == null:
 		return
+	var shadow_anchor := view.node.position - Vector2(0.0, _rock_shadow_lift(view))
 	if depth_enabled:
 		view.shadow.material = _shadow_materials[view.shadow.texture]
 		view.shadow.self_modulate = Color.WHITE
-		view.shadow.transform = shadow_transform(view.node.position, y_scale)
+		view.shadow.transform = shadow_transform(shadow_anchor, y_scale)
 	else:
 		view.shadow.material = null
 		view.shadow.self_modulate = Color(0.13, 0.20, 0.33, 0.30)
 		view.shadow.transform = Transform2D(
-			Vector2(0.90, 0.0), Vector2(-0.58, -0.30), view.node.position)
+			Vector2(0.90, 0.0), Vector2(-0.58, -0.30), shadow_anchor)
 	# 用局部缩放保留投影根点，只增大影子的基向量。
 	view.shadow.transform = view.shadow.transform.scaled_local(view.sprite.scale)
 	view.shadow.reset_physics_interpolation()
@@ -351,7 +537,7 @@ func draw_contacts(contacts_node: Node2D, solid_props: Array[PropView], projecti
 			continue
 		var extent := Vector2(view.placement.cells.size * Layout.CELL_SIZE)
 		var radii := projection.ground_to_view(extent * Vector2(0.46, 0.28))
-		var root_pos := view.node.position
+		var root_pos := view.node.position - Vector2(0.0, _rock_contact_lift(view))
 		for ring in range(3):
 			var ring_radii: Vector2 = radii * float(CONTACT_RING_FACTORS[ring])
 			var opacity: float = contact_shadow_opacity * float(CONTACT_RING_OPACITIES[ring])

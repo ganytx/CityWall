@@ -7,6 +7,7 @@ const WorldMapSystem = preload("res://scenes/chunk_world/world_map_system.gd")
 const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const PowerSystem = preload("res://scenes/chunk_world/power_system.gd")
 const LogisticsSystem = preload("res://scenes/chunk_world/logistics_system.gd")
+const EnemySystem = preload("res://scenes/chunk_world/enemy_system.gd")
 const StructureCatalog = preload("res://scenes/chunk_world/structure_catalog.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 
@@ -22,6 +23,8 @@ var _map_system: WorldMapSystem
 var _territory_system: TerritorySystem
 var _power_system: PowerSystem
 var _logistics_system: LogisticsSystem
+var _enemy_system: EnemySystem
+var _watchtower_chunks_side: int = 2
 var _player_cell_pos := Vector2.ZERO
 var _view_center_cell := Vector2.ZERO
 var _zoom: float = 1.25
@@ -52,12 +55,16 @@ func configure(
 	map_system: WorldMapSystem,
 	territory_system: TerritorySystem,
 	power_system: PowerSystem = null,
-	logistics_system: LogisticsSystem = null
+	logistics_system: LogisticsSystem = null,
+	enemy_system: EnemySystem = null,
+	watchtower_chunks_side: int = 2
 ) -> void:
 	_map_system = map_system
 	_territory_system = territory_system
 	_power_system = power_system
 	_logistics_system = logistics_system
+	_enemy_system = enemy_system
+	_watchtower_chunks_side = maxi(1, watchtower_chunks_side)
 	if _map_system != null and not _map_system.map_updated.is_connected(queue_redraw):
 		_map_system.map_updated.connect(queue_redraw)
 
@@ -271,9 +278,10 @@ func _draw() -> void:
 				var sz := Vector2(f_rect.size) * _zoom
 				draw_rect(Rect2(tl, sz), Color(0.45, 0.66, 1.0, 0.40), false, 1.0)
 
-	# 2.5 仅在大地图已探索区域叠绘电路连线、物流连线（含中继两侧渐变红线）与小圈节点。
+	# 2.5 仅在大地图已探索区域叠绘电路连线、物流连线（含中继两侧渐变红线）、小圈节点、哨塔监控框与受击城墙「!」。
 	if is_full_map:
 		_draw_network_overlays()
+		_draw_watchtower_and_wall_alerts()
 
 	# 3. 绘制全部主基地与分基地标记。
 	var font := ThemeDB.fallback_font
@@ -440,6 +448,44 @@ func _draw_network_overlays() -> void:
 func _draw_small_node_circle(center: Vector2, radius: float, ring_color: Color) -> void:
 	draw_circle(center, radius + 0.5, Color(0.05, 0.08, 0.10, 0.88))
 	draw_arc(center, radius, 0.0, TAU, 14, ring_color, 1.0, true)
+
+
+## 仅在大地图模式下绘制通电哨塔的 2×2 区块监控边界，以及监控范围内正在遭受攻击的城墙感叹号。
+func _draw_watchtower_and_wall_alerts() -> void:
+	var view_rect := Rect2(Vector2.ZERO, size).grow(16.0)
+	if _power_system != null and _map_system != null:
+		var side_cells := maxi(1, _watchtower_chunks_side) * Generator.SIDE
+		@warning_ignore("integer_division")
+		var half := side_cells / 2
+		for tower_cell: Vector2i in _power_system.get_powered_watchtower_cells():
+			if not _map_system.is_cell_explored(tower_cell):
+				continue
+			var area := Rect2i(tower_cell - Vector2i(half, half), Vector2i(side_cells, side_cells))
+			var tl := _cell_to_screen(Vector2(area.position))
+			var sz := Vector2(area.size) * _zoom
+			var screen_rect := Rect2(tl, sz)
+			if view_rect.intersects(screen_rect):
+				draw_rect(screen_rect, Color(1.0, 0.84, 0.36, 0.30), false, 1.1)
+
+	if _enemy_system == null:
+		return
+	var font := ThemeDB.fallback_font
+	var pulse := 0.76 + 0.24 * absf(sin(_pulse_time * 6.5))
+	for wall_cell: Vector2i in _enemy_system.get_alerted_wall_cells():
+		var pos := _cell_to_screen(Vector2(wall_cell) + Vector2(0.5, 0.5))
+		if not view_rect.has_point(pos):
+			continue
+		var r := clampf(_zoom * 1.15, 5.5, 8.5)
+		var diamond := PackedVector2Array([
+			pos + Vector2(0.0, -r),
+			pos + Vector2(r, 0.0),
+			pos + Vector2(0.0, r),
+			pos + Vector2(-r, 0.0),
+		])
+		draw_colored_polygon(diamond, Color(0.88, 0.14, 0.16, 0.92 * pulse))
+		draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(1.0, 0.88, 0.36, pulse), 1.2, true)
+		if font != null:
+			draw_string(font, pos + Vector2(-2.2, 3.6), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.96, 0.76, 1.0))
 
 
 static func _segment_intersects_rect(p0: Vector2, p1: Vector2, rect: Rect2) -> bool:

@@ -30,17 +30,24 @@ const COPPER_GROUP_SIDE: int = 8
 const COPPER_GROUP_CHANCE: float = 0.16
 const CRYSTAL_CHUNK_CHANCE: float = 0.38
 const JUNGLE: StringName = &"jungle"
+const BIOME_FOREST: StringName = &"forest"
+const BIOME_PLAINS: StringName = &"plains"
+const BIOME_SNOW: StringName = &"snow"
+const BIOME_DESERT: StringName = &"desert"
 const ROCK_CANDIDATE_SIDE: int = 4
 const ROCK_CANDIDATE_CHANCE: float = 0.36
 const LARGE_ROCK_CHANCE: float = 0.28
 
+enum BiomeId { FOREST = 0, PLAINS = 1, SNOW = 2, DESERT = 3 }
 enum DepositKind { NONE = 0, COPPER_ORE = 1, BLUE_CRYSTAL = 2 }
 
 # 每种用途分配稳定编号。地表、树和草各自取样，改变一类规则不会因随机数读取顺序影响其它类。
 enum Channel { OPENING = 11, PATCH = 12, DETAIL = 13, TREE_X = 21, TREE_Y = 22,
 	TREE_PRESENCE = 23, TREE_SIZE = 24, TREE_ART = 25, GRASS_PRESENCE = 31, GRASS_ART = 32,
 	ROCK_PRESENCE = 41, ROCK_OFFSET = 42, ROCK_SIZE = 43, ROCK_ART = 44,
-	COPPER_PRESENCE = 51, COPPER_SHAPE = 52, CRYSTAL_PRESENCE = 53, CRYSTAL_POS = 54 }
+	COPPER_PRESENCE = 51, COPPER_SHAPE = 52, CRYSTAL_PRESENCE = 53, CRYSTAL_POS = 54,
+	BIOME_WARP_X = 61, BIOME_WARP_Y = 62, BIOME_WARP_FINE_X = 63, BIOME_WARP_FINE_Y = 64,
+	BIOME_SITE_X = 65, BIOME_SITE_Y = 66, BIOME_KIND = 67, BIOME_NEIGHBOR_ORDER = 68 }
 
 class Chunk:
 	var origin: Vector2i
@@ -100,6 +107,22 @@ var seed_value: int
 var tree_density: float
 var grass_density: float
 
+## 生态分布与分生态资源参数（默认单片约 8～9 区块，由 ChunkWorld 统一配置同步）。
+var biome_cell_side: int = 46
+var biome_blend_cells: float = 5.5
+var plains_tree_density: float = 0.14
+var snow_tree_density: float = 0.30
+var forest_rock_chance: float = 0.36
+var plains_rock_chance: float = 0.16
+var snow_rock_chance: float = 0.28
+var desert_rock_chance: float = 0.32
+var forest_copper_chance: float = 0.03
+var plains_copper_chance: float = 0.04
+var desert_copper_chance: float = 0.34
+var forest_crystal_chance: float = 0.04
+var plains_crystal_chance: float = 0.06
+var snow_crystal_chance: float = 0.58
+
 
 func _init(p_seed: int, p_tree_density: float, p_grass_density: float) -> void:
 	seed_value = p_seed
@@ -117,9 +140,171 @@ static func cell_to_chunk(cell: Vector2i) -> Vector2i:
 	return Vector2i(floor_div(cell.x, SIDE), floor_div(cell.y, SIDE))
 
 
-static func biome_at(_cell: Vector2i) -> StringName:
-	# 目前只有丛林群系。泥地和苔地是同一群系里的地表变化。
-	return JUNGLE
+static func biome_name_from_id(biome_id: int) -> StringName:
+	match biome_id:
+		BiomeId.PLAINS:
+			return BIOME_PLAINS
+		BiomeId.SNOW:
+			return BIOME_SNOW
+		BiomeId.DESERT:
+			return BIOME_DESERT
+		_:
+			return BIOME_FOREST
+
+
+static func biome_display_name(biome_id: int) -> String:
+	match biome_id:
+		BiomeId.PLAINS:
+			return "平原"
+		BiomeId.SNOW:
+			return "雪地"
+		BiomeId.DESERT:
+			return "沙漠"
+		_:
+			return "森林"
+
+
+static func dominant_biome_from_weights(w: Color) -> int:
+	var best_id: int = BiomeId.FOREST
+	var best_val: float = w.r
+	if w.g > best_val:
+		best_val = w.g
+		best_id = BiomeId.PLAINS
+	if w.b > best_val:
+		best_val = w.b
+		best_id = BiomeId.SNOW
+	if w.a > best_val:
+		best_id = BiomeId.DESERT
+	return best_id
+
+
+## 无状态查询世界格四生态混合权重：RGBA 依次对应 森林 / 平原 / 雪地 / 沙漠，和为 1。
+func biome_weights_at(world_cell: Vector2i) -> Color:
+	var wx := _noise_at(world_cell, 24, Channel.BIOME_WARP_X) * 6.5 + _noise_at(world_cell, 10, Channel.BIOME_WARP_FINE_X) * 2.5
+	var wy := _noise_at(world_cell, 24, Channel.BIOME_WARP_Y) * 6.5 + _noise_at(world_cell, 10, Channel.BIOME_WARP_FINE_Y) * 2.5
+	return _voronoi_weights_at(Vector2(world_cell) + Vector2(wx, wy))
+
+
+func biome_id_at(world_cell: Vector2i) -> int:
+	return dominant_biome_from_weights(biome_weights_at(world_cell))
+
+
+func biome_at(world_cell: Vector2i) -> StringName:
+	return biome_name_from_id(biome_id_at(world_cell))
+
+
+## 为地表着色器生成 18×18（四边含 1 格边界余量）的 RGBA8 生态混合遮罩，保证相邻区块接缝连续。
+func build_biome_mask(origin: Vector2i) -> Image:
+	var start := origin - Vector2i.ONE
+	var warp_cx := _noise_patch(start, 24, Channel.BIOME_WARP_X)
+	var warp_cy := _noise_patch(start, 24, Channel.BIOME_WARP_Y)
+	var warp_fx := _noise_patch(start, 10, Channel.BIOME_WARP_FINE_X)
+	var warp_fy := _noise_patch(start, 10, Channel.BIOME_WARP_FINE_Y)
+	var bytes := PackedByteArray()
+	bytes.resize(MASK_SIDE * MASK_SIDE * 4)
+	for y in range(MASK_SIDE):
+		for x in range(MASK_SIDE):
+			var i := y * MASK_SIDE + x
+			var cell := start + Vector2i(x, y)
+			var warped := Vector2(cell) + Vector2(
+				warp_cx[i] * 6.5 + warp_fx[i] * 2.5,
+				warp_cy[i] * 6.5 + warp_fy[i] * 2.5
+			)
+			var w := _voronoi_weights_at(warped)
+			var b_idx := i * 4
+			bytes[b_idx] = roundi(clampf(w.r, 0.0, 1.0) * 255.0)
+			bytes[b_idx + 1] = roundi(clampf(w.g, 0.0, 1.0) * 255.0)
+			bytes[b_idx + 2] = roundi(clampf(w.b, 0.0, 1.0) * 255.0)
+			bytes[b_idx + 3] = roundi(clampf(w.a, 0.0, 1.0) * 255.0)
+	return Image.create_from_data(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_RGBA8, bytes)
+
+
+func _noise_at(cell: Vector2i, period: int, channel: int) -> float:
+	var cx := floor_div(cell.x, period)
+	var cy := floor_div(cell.y, period)
+	var u := smoothstep(0.0, 1.0, posmod(cell.x, period) / float(period))
+	var v := smoothstep(0.0, 1.0, posmod(cell.y, period) / float(period))
+	var n00 := _unit(Vector2i(cx, cy), channel) * 2.0 - 1.0
+	var n10 := _unit(Vector2i(cx + 1, cy), channel) * 2.0 - 1.0
+	var n01 := _unit(Vector2i(cx, cy + 1), channel) * 2.0 - 1.0
+	var n11 := _unit(Vector2i(cx + 1, cy + 1), channel) * 2.0 - 1.0
+	return lerpf(lerpf(n00, n10, u), lerpf(n01, n11, u), v)
+
+
+func _biome_cell_site(macro_cell: Vector2i) -> Vector2:
+	var side := float(maxi(16, biome_cell_side))
+	if macro_cell == Vector2i.ZERO:
+		return Vector2.ZERO
+	var jx := (_unit(macro_cell, Channel.BIOME_SITE_X) * 2.0 - 1.0) * (side * 0.24)
+	var jy := (_unit(macro_cell, Channel.BIOME_SITE_Y) * 2.0 - 1.0) * (side * 0.24)
+	return Vector2(macro_cell) * side + Vector2(jx, jy)
+
+
+func _biome_kind_for_macro(macro_cell: Vector2i) -> int:
+	if macro_cell == Vector2i.ZERO:
+		return BiomeId.FOREST
+	# 主基地周围 4 个正交近邻固定分配 2 平原 + 1 雪地 + 1 沙漠（顺序随种子洗牌），避免坏种子找不到某类矿脉。
+	if absi(macro_cell.x) + absi(macro_cell.y) == 1:
+		var pool: Array[int] = [BiomeId.PLAINS, BiomeId.SNOW, BiomeId.DESERT, BiomeId.PLAINS]
+		var perm_seed := _word(Vector2i.ZERO, Channel.BIOME_NEIGHBOR_ORDER)
+		var slot := 0
+		if macro_cell == Vector2i(1, 0):
+			slot = 0
+		elif macro_cell == Vector2i(0, 1):
+			slot = 1
+		elif macro_cell == Vector2i(-1, 0):
+			slot = 2
+		else:
+			slot = 3
+		for idx in range(3, 0, -1):
+			var swap_idx: int = (perm_seed >> (idx * 3)) % (idx + 1)
+			var tmp: int = pool[idx]
+			pool[idx] = pool[swap_idx]
+			pool[swap_idx] = tmp
+		return pool[slot]
+	var roll := _unit(macro_cell, Channel.BIOME_KIND)
+	if roll < 0.28:
+		return BiomeId.FOREST
+	if roll < 0.56:
+		return BiomeId.PLAINS
+	if roll < 0.78:
+		return BiomeId.SNOW
+	return BiomeId.DESERT
+
+
+func _voronoi_weights_at(warped: Vector2) -> Color:
+	var side := maxi(16, biome_cell_side)
+	var half_side := float(side) * 0.5
+	var center_macro := Vector2i(
+		floor_div(floori(floorf(warped.x + half_side)), side),
+		floor_div(floori(floorf(warped.y + half_side)), side)
+	)
+	var dists := PackedFloat32Array()
+	var kinds := PackedInt32Array()
+	dists.resize(9)
+	kinds.resize(9)
+	var min_dist: float = INF
+	var idx: int = 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var mc := center_macro + Vector2i(dx, dy)
+			var d := warped.distance_to(_biome_cell_site(mc))
+			dists[idx] = d
+			kinds[idx] = _biome_kind_for_macro(mc)
+			if d < min_dist:
+				min_dist = d
+			idx += 1
+	var blend_w := maxf(0.5, biome_blend_cells)
+	var accum := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	for i in range(9):
+		var t := clampf(1.0 - (dists[i] - min_dist) / blend_w, 0.0, 1.0)
+		if t > 0.0:
+			var w_smooth := t * t * (3.0 - 2.0 * t)
+			accum[kinds[i]] += w_smooth
+	var total: float = accum[0] + accum[1] + accum[2] + accum[3]
+	if total <= 0.0001:
+		return Color(1.0, 0.0, 0.0, 0.0)
+	return Color(accum[0] / total, accum[1] / total, accum[2] / total, accum[3] / total)
 
 
 ## 展示层从生成坐标获得基地；不依赖档里有没有摆设记录，跨四区块也只实例化一次。
@@ -211,6 +396,56 @@ func _build_moss(origin: Vector2i) -> PackedByteArray:
 	return moss
 
 
+func _tree_params_for_biome(biome_id: int) -> Vector2:
+	# x = 树出现密度，y = 2×2 大树占比
+	match biome_id:
+		BiomeId.PLAINS:
+			return Vector2(plains_tree_density, 0.45)
+		BiomeId.SNOW:
+			return Vector2(snow_tree_density, 0.42)
+		BiomeId.DESERT:
+			return Vector2(0.0, 0.0)
+		_:
+			return Vector2(tree_density, Layout.LARGE_TREE_CHANCE)
+
+
+func _rock_params_for_biome(biome_id: int) -> Vector2:
+	# x = 4×4 组石块生成概率，y = 大岩石（2×2）占比
+	match biome_id:
+		BiomeId.PLAINS:
+			return Vector2(plains_rock_chance, 0.15)
+		BiomeId.SNOW:
+			return Vector2(snow_rock_chance, 0.35)
+		BiomeId.DESERT:
+			return Vector2(desert_rock_chance, 0.45)
+		_:
+			return Vector2(forest_rock_chance, LARGE_ROCK_CHANCE)
+
+
+func _copper_chance_for_biome(biome_id: int) -> float:
+	match biome_id:
+		BiomeId.PLAINS:
+			return plains_copper_chance
+		BiomeId.SNOW:
+			return 0.0
+		BiomeId.DESERT:
+			return desert_copper_chance
+		_:
+			return forest_copper_chance
+
+
+func _crystal_chance_for_biome(biome_id: int) -> float:
+	match biome_id:
+		BiomeId.PLAINS:
+			return plains_crystal_chance
+		BiomeId.SNOW:
+			return snow_crystal_chance
+		BiomeId.DESERT:
+			return 0.0
+		_:
+			return forest_crystal_chance
+
+
 func _place_trees(chunk: Chunk) -> void:
 	var area := Rect2i(chunk.origin, Vector2i.ONE * SIDE)
 	var step := Layout.TREE_CANDIDATE_STEP
@@ -219,24 +454,29 @@ func _place_trees(chunk: Chunk) -> void:
 	for gy in range(floor_div(first.y, step), floor_div(area.end.y - 1, step) + 1):
 		for gx in range(floor_div(first.x, step), floor_div(area.end.x - 1, step) + 1):
 			var candidate := Vector2i(gx, gy)
-			if _unit(candidate, Channel.TREE_PRESENCE) >= tree_density:
-				continue
 			var root := candidate * step + Vector2i(
 				_word(candidate, Channel.TREE_X) & 1, _word(candidate, Channel.TREE_Y) & 1)
-			var large := _unit(candidate, Channel.TREE_SIZE) < Layout.LARGE_TREE_CHANCE
+			var root_biome := biome_id_at(root)
+			if root_biome == BiomeId.DESERT:
+				continue
+			var params := _tree_params_for_biome(root_biome)
+			if _unit(candidate, Channel.TREE_PRESENCE) >= params.x:
+				continue
+			var large := _unit(candidate, Channel.TREE_SIZE) < params.y
 			var extent := Vector2i(2, 2) if large else Vector2i.ONE
 			var footprint := Rect2i(root, extent)
 			if not footprint.intersects(area) or footprint.intersects(SPAWN_CLEAR):
 				continue
-			_register_tree(chunk, area, footprint, large, _word(candidate, Channel.TREE_ART) & 3)
+			_register_tree(chunk, area, footprint, large, _word(candidate, Channel.TREE_ART) & 3, root_biome == BiomeId.FOREST)
 
 
-func _register_tree(chunk: Chunk, area: Rect2i, footprint: Rect2i, large: bool, variant: int) -> void:
-	# 先检查整棵树的苔量，再只把与当前区块交叠的部分写进本区块的占格数组。
-	for y in range(footprint.position.y, footprint.end.y):
-		for x in range(footprint.position.x, footprint.end.x):
-			if chunk.moss_at(Vector2i(x, y) - chunk.origin) < Layout.TREE_MIN_MOSS:
-				return
+func _register_tree(chunk: Chunk, area: Rect2i, footprint: Rect2i, large: bool, variant: int, check_moss: bool) -> void:
+	# 森林保持林间空地苔量阈值；平原与雪地树可分布于各自草甸或积雪覆盖面。
+	if check_moss:
+		for y in range(footprint.position.y, footprint.end.y):
+			for x in range(footprint.position.x, footprint.end.x):
+				if chunk.moss_at(Vector2i(x, y) - chunk.origin) < Layout.TREE_MIN_MOSS:
+					return
 	var kind := Layout.Kind.LARGE_TREE if large else Layout.Kind.SMALL_TREE
 	chunk.trees.append(Layout.Placement.new(kind, footprint, variant))
 	var inside := area.intersection(footprint)
@@ -247,7 +487,7 @@ func _register_tree(chunk: Chunk, area: Rect2i, footprint: Rect2i, large: bool, 
 
 
 func _place_grass(chunk: Chunk) -> void:
-	# 草优先分布在林缘和苔地。树已占用的格子以及出生保护区直接跳过。
+	# 草与低矮地被按生态特征散布，沙漠仅生成枯枝灌、旱草与干枯漂木（不含仙人掌）。
 	for y in range(SIDE):
 		for x in range(SIDE):
 			var local := Vector2i(x, y)
@@ -255,13 +495,25 @@ func _place_grass(chunk: Chunk) -> void:
 			var i := y * SIDE + x
 			if chunk.tree_index[i] != 0 or SPAWN_CLEAR.has_point(cell):
 				continue
-			var moss := chunk.moss_at(local)
-			var edge := 1.0 - clampf(absf(moss - 0.52) / 0.30, 0.0, 1.0)
-			var base := 0.42 if moss > 0.52 else 0.07
-			if _unit(cell, Channel.GRASS_PRESENCE) < grass_density * (base + edge * 0.55):
-				var roll := _word(cell, Channel.GRASS_ART)
-				var variant := roll % 3 if moss > 0.52 else 2 + (roll & 1)
-				chunk.grass[i] = variant + 1
+			var biome_id := biome_id_at(cell)
+			var roll := _word(cell, Channel.GRASS_ART)
+			var presence := _unit(cell, Channel.GRASS_PRESENCE)
+			if biome_id == BiomeId.FOREST:
+				var moss := chunk.moss_at(local)
+				var edge := 1.0 - clampf(absf(moss - 0.52) / 0.30, 0.0, 1.0)
+				var base := 0.42 if moss > 0.52 else 0.07
+				if presence < grass_density * (base + edge * 0.55):
+					var variant := roll % 3 if moss > 0.52 else 2 + (roll & 1)
+					chunk.grass[i] = variant + 1
+			elif biome_id == BiomeId.PLAINS:
+				if presence < grass_density * 0.48:
+					chunk.grass[i] = (roll & 3) + 1
+			elif biome_id == BiomeId.SNOW:
+				if presence < grass_density * 0.30:
+					chunk.grass[i] = (roll & 3) + 1
+			elif biome_id == BiomeId.DESERT:
+				if presence < grass_density * 0.22:
+					chunk.grass[i] = (roll & 3) + 1
 
 
 ## 新区块和旧档升级共用同一过程。候选组只在区块内部落地，载入顺序不会影响占格。
@@ -271,9 +523,11 @@ func place_rocks(chunk: Chunk) -> void:
 	for y in range(0, SIDE, ROCK_CANDIDATE_SIDE):
 		for x in range(0, SIDE, ROCK_CANDIDATE_SIDE):
 			var group := chunk.origin + Vector2i(x, y)
-			if _unit(group, Channel.ROCK_PRESENCE) >= ROCK_CANDIDATE_CHANCE:
+			var biome_id := biome_id_at(group + Vector2i(1, 1))
+			var rock_params := _rock_params_for_biome(biome_id)
+			if _unit(group, Channel.ROCK_PRESENCE) >= rock_params.x:
 				continue
-			var kind := Layout.Kind.LARGE_ROCK if _unit(group, Channel.ROCK_SIZE) < LARGE_ROCK_CHANCE else Layout.Kind.SMALL_ROCK
+			var kind := Layout.Kind.LARGE_ROCK if _unit(group, Channel.ROCK_SIZE) < rock_params.y else Layout.Kind.SMALL_ROCK
 			var footprint_size := Layout.footprint_size(kind)
 			var variant := _word(group, Channel.ROCK_ART) & 1
 			var start := _word(group, Channel.ROCK_OFFSET) % 9
@@ -300,25 +554,28 @@ func deposit_at(world_cell: Vector2i) -> int:
 	if SPAWN_CLEAR.has_point(world_cell):
 		return DepositKind.NONE
 
-	# 铜矿按 8×8 格组采样成簇（3～5 格），保持在组内 [1..6] 避免跨组粘连。
+	# 铜矿按 8×8 格组采样成簇（3～5 格），保持在组内 [1..6] 避免跨组粘连，并以簇中心判定所属生态。
 	var group := Vector2i(floor_div(world_cell.x, COPPER_GROUP_SIDE), floor_div(world_cell.y, COPPER_GROUP_SIDE))
-	if _unit(group, Channel.COPPER_PRESENCE) < COPPER_GROUP_CHANCE:
-		var shape_roll := _word(group, Channel.COPPER_SHAPE)
-		var ox := 1 + (shape_roll % 5)
-		var oy := 1 + ((shape_roll >> 4) % 5)
-		var base := group * COPPER_GROUP_SIDE + Vector2i(ox, oy)
-		var rel := world_cell - base
-		var shape_id := (shape_roll >> 8) & 3
-		if _copper_shape_has(shape_id, rel):
+	var shape_roll := _word(group, Channel.COPPER_SHAPE)
+	var ox := 1 + (shape_roll % 5)
+	var oy := 1 + ((shape_roll >> 4) % 5)
+	var base := group * COPPER_GROUP_SIDE + Vector2i(ox, oy)
+	var rel := world_cell - base
+	var shape_id := (shape_roll >> 8) & 3
+	if _copper_shape_has(shape_id, rel):
+		var copper_chance := _copper_chance_for_biome(biome_id_at(base))
+		if copper_chance > 0.0 and _unit(group, Channel.COPPER_PRESENCE) < copper_chance:
 			return DepositKind.COPPER_ORE
 
-	# 蓝水晶较为稀有，按 16×16 区块概率生成 1 格。
+	# 蓝水晶按 16×16 区块生成 1 格，主产于雪地，其余生态按各自概率分布。
 	var chunk_coord := cell_to_chunk(world_cell)
-	if _unit(chunk_coord, Channel.CRYSTAL_PRESENCE) < CRYSTAL_CHUNK_CHANCE:
-		var pos_roll := _word(chunk_coord, Channel.CRYSTAL_POS)
-		var lx := 2 + (pos_roll % 12)
-		var ly := 2 + ((pos_roll >> 8) % 12)
-		if world_cell == chunk_coord * SIDE + Vector2i(lx, ly):
+	var pos_roll := _word(chunk_coord, Channel.CRYSTAL_POS)
+	var lx := 2 + (pos_roll % 12)
+	var ly := 2 + ((pos_roll >> 8) % 12)
+	var crystal_cell := chunk_coord * SIDE + Vector2i(lx, ly)
+	if world_cell == crystal_cell:
+		var crystal_chance := _crystal_chance_for_biome(biome_id_at(crystal_cell))
+		if crystal_chance > 0.0 and _unit(chunk_coord, Channel.CRYSTAL_PRESENCE) < crystal_chance:
 			return DepositKind.BLUE_CRYSTAL
 	return DepositKind.NONE
 

@@ -1,0 +1,59 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scenes/biome_preview/biome_preview.gd" id="1_biome"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
+[ext_resource type="Shader" path="res://scenes/biome_preview/biome_ground.gdshader" id="3_shader"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+resource_local_to_scene = true
+shader = ExtResource("3_shader")
+
+[node name="BiomePreview" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1_biome")
+
+[node name="Ground" type="ColorRect" parent="."]
+z_index = -4
+material = SubResource("ShaderMaterial_ground")
+mouse_filter = 2
+
+[node name="Shadows" type="Node2D" parent="."]
+z_index = -2
+
+[node name="ContactShadows" type="Node2D" parent="."]
+z_index = -1
+
+[node name="Boundary" type="StaticBody2D" parent="."]
+collision_mask = 0
+
+[node name="Outline" type="CollisionPolygon2D" parent="Boundary"]
+build_mode = 1
+
+[node name="YSorted" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Player" parent="YSorted" instance=ExtResource("2_player")]
+
+[node name="GridOverlay" type="Node2D" parent="."]
+visible = false
+z_index = 3
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="TopBar" type="VBoxContainer" parent="HUD"]
+offset_left = 10.0
+offset_top = 8.0
+theme_override_constants/separation = 4
+
+[node name="SeedLabel" type="Label" parent="HUD/TopBar"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_colors/font_shadow_color = Color(0.07, 0.09, 0.11, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 11
+
+[node name="ModeButtons" type="HBoxContainer" parent="HUD/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 6

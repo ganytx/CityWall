@@ -92,6 +92,11 @@ func total_amount_near(center_cell: Vector2i, radius_cells: int = 1) -> int:
 	return drops.total_amount_near(center_cell, radius_cells)
 
 
+## 清除指定逻辑地面坐标半径内的地面掉落物（供暗影敌人经过时吞噬掉落物）。
+func clear_drops_near_ground(world_ground: Vector2, radius_px: float) -> int:
+	return drops.clear_drops_near_ground(world_ground, radius_px)
+
+
 ## 查找鼠标地面逻辑坐标附近（默认 18 px 内）最近的地面掉落实体，供 0.5s 悬停提示使用。
 func find_drop_near_ground(world_ground: Vector2, radius_px: float = 18.0) -> Dictionary:
 	var max_dist_sq := radius_px * radius_px

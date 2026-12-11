@@ -19,6 +19,8 @@ enum Id {
 	BULLET_FACTORY = 11,
 	BRICK_FACTORY = 12,
 	MACHINE_GUN = 13,
+	WATCHTOWER = 14,
+	SAFE_GATE = 15,
 }
 
 ## 放下和拆除都由同一份映射查物品。成熟树走砍伐产木流程，因此没有对应的放置物品。
@@ -35,6 +37,8 @@ const ITEM_BY_ID: Dictionary = {
 	Id.BULLET_FACTORY: preload("res://assets/items/bullet_factory.tres"),
 	Id.BRICK_FACTORY: preload("res://assets/items/brick_factory.tres"),
 	Id.MACHINE_GUN: preload("res://assets/items/machine_gun.tres"),
+	Id.WATCHTOWER: preload("res://assets/items/watchtower.tres"),
+	Id.SAFE_GATE: preload("res://assets/items/safe_gate.tres"),
 }
 
 
@@ -61,3 +65,8 @@ static func footprint_size(structure_id: int) -> Vector2i:
 
 static func is_factory(structure_id: int) -> bool:
 	return structure_id == Id.BULLET_FACTORY or structure_id == Id.BRICK_FACTORY
+
+
+## 石墙与安全城门在砖厂保护/修墙、暗影阻挡与防御告警判定中视为同一类城墙防线结构。
+static func is_wall_like(structure_id: int) -> bool:
+	return structure_id == Id.STONE_WALL or structure_id == Id.SAFE_GATE

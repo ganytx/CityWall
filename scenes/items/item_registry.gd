@@ -20,6 +20,8 @@ const SUB_BASE = preload("res://assets/items/sub_base.tres")
 const BULLET_FACTORY = preload("res://assets/items/bullet_factory.tres")
 const BRICK_FACTORY = preload("res://assets/items/brick_factory.tres")
 const MACHINE_GUN = preload("res://assets/items/machine_gun.tres")
+const WATCHTOWER = preload("res://assets/items/watchtower.tres")
+const SAFE_GATE = preload("res://assets/items/safe_gate.tres")
 
 static var _by_id: Dictionary[StringName, ItemDefinition] = {}
 
@@ -46,6 +48,8 @@ static func _ensure_map() -> void:
 		BULLET_FACTORY as ItemDefinition,
 		BRICK_FACTORY as ItemDefinition,
 		MACHINE_GUN as ItemDefinition,
+		WATCHTOWER as ItemDefinition,
+		SAFE_GATE as ItemDefinition,
 	]
 	for item in all_items:
 		if item != null and item.item_id != &"":

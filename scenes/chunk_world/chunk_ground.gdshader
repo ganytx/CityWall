@@ -7,7 +7,14 @@ render_mode skip_vertex_transform;
 
 uniform sampler2D dirt_texture : source_color, filter_nearest, repeat_disable;
 uniform sampler2D moss_texture : source_color, filter_nearest, repeat_disable;
+uniform sampler2D plains_a : source_color, filter_nearest, repeat_disable;
+uniform sampler2D plains_b : source_color, filter_nearest, repeat_disable;
+uniform sampler2D snow_a : source_color, filter_nearest, repeat_disable;
+uniform sampler2D snow_b : source_color, filter_nearest, repeat_disable;
+uniform sampler2D desert_a : source_color, filter_nearest, repeat_enable;
+uniform sampler2D desert_b : source_color, filter_nearest, repeat_enable;
 uniform sampler2D terrain_mask : filter_linear, repeat_disable;
+uniform sampler2D biome_mask : filter_linear, repeat_disable;
 uniform sampler2D wood_floor_texture : source_color, filter_nearest, repeat_enable;
 uniform sampler2D stone_floor_texture : source_color, filter_nearest, repeat_enable;
 uniform sampler2D floor_mask : filter_nearest, repeat_disable;
@@ -66,16 +73,42 @@ void fragment() {
 		vec3 dirt = texture(dirt_texture, swatch_uv).rgb;
 		vec3 moss = texture(moss_texture, swatch_uv).rgb;
 
-		// 每块遮罩都包含边界另一侧的格中心。相邻区块从同一组采样点插值，泥苔过渡不会在边缘被截断。
+		// 每块遮罩都包含边界另一侧的格中心。相邻区块从同一组采样点插值，生态与泥苔过渡不会在边缘被截断。
 		vec2 mask_uv = (ground_uv * mask_inner_side + vec2(1.0)) / (mask_inner_side + 2.0);
 		vec2 cluster = floor(mod(local_pixel + grain_phase, 1024.0) / 2.0);
 		float speckle = fract(sin(dot(cluster, vec2(12.9898, 78.233))) * 43758.5453);
 		float forest = texture(terrain_mask, mask_uv).r;
 		float edge = smoothstep(0.43, 0.59, forest + (speckle - 0.5) * 0.13);
-		base = mix(dirt, moss, edge);
+		float edge_snow = smoothstep(0.32, 0.50, forest + (speckle - 0.5) * 0.13);
+		float edge_desert = smoothstep(0.45, 0.56, forest + (speckle - 0.5) * 0.14);
+		vec2 desert_uv = fract((local_pixel + texture_phase) / swatch_size);
+
+		vec3 c_forest = mix(dirt, moss, edge);
+		vec3 c_plains = mix(texture(plains_b, swatch_uv).rgb, texture(plains_a, swatch_uv).rgb, edge);
+		vec3 c_snow = mix(texture(snow_b, swatch_uv).rgb, texture(snow_a, swatch_uv).rgb, edge_snow);
+		vec3 c_desert = mix(texture(desert_b, desert_uv).rgb, texture(desert_a, desert_uv).rgb, edge_desert);
+
+		vec4 raw_w = texture(biome_mask, mask_uv);
+		float purity = max(max(raw_w.r, raw_w.g), max(raw_w.b, raw_w.a));
+		float border_band = 1.0 - smoothstep(0.86, 0.99, purity);
+		// 仅对当前交界实际存在的生态通道叠加分块抖动，防止无关生态在交界处串色。
+		vec4 active_ch = step(vec4(0.004), raw_w);
+		vec4 ch_noise = vec4(
+			fract(sin(dot(cluster + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453),
+			fract(sin(dot(cluster + vec2(7.0, 3.0), vec2(12.9898, 78.233))) * 43758.5453),
+			fract(sin(dot(cluster + vec2(13.0, 9.0), vec2(12.9898, 78.233))) * 43758.5453),
+			fract(sin(dot(cluster + vec2(19.0, 15.0), vec2(12.9898, 78.233))) * 43758.5453)
+		);
+		vec4 jittered = max(vec4(0.0), raw_w + active_ch * (ch_noise - 0.5) * (0.24 * border_band));
+		jittered *= jittered;
+		float w_sum = max(0.0001, jittered.r + jittered.g + jittered.b + jittered.a);
+		vec4 bw = jittered / w_sum;
+
+		base = c_forest * bw.r + c_plains * bw.g + c_snow * bw.b + c_desert * bw.a;
 		if (depth_enabled) {
 			float canopy = 0.75 + 0.25 * sin(dot(local_pixel, vec2(0.031, 0.019)) + canopy_phase);
-			base *= 1.0 - edge * woodland_shade * canopy;
+			float shade_w = bw.r * edge * woodland_shade + (bw.g + bw.b + bw.a) * 0.04;
+			base *= 1.0 - shade_w * canopy;
 		}
 		float g_x = (speckle - 0.5) * 0.24 * normal_strength;
 		float g_y = (edge - 0.5) * 0.16 * normal_strength - 0.06 * normal_strength;

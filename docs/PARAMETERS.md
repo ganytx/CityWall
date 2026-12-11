@@ -156,13 +156,15 @@ T-WORLD-03，D-12，作用于 `scenes/chunk_world/chunk_world.tscn`。在编辑�
 | 参数 | 原值 → 本轮值 | 生效入口与影响 |
 | --- | --- | --- |
 | 地图与区块坐标 | 40×30 固定样板 → 按区块随玩家移动，16×16 格／块 | `chunk_generator.gd` 的 `SIDE`。每格沿用 `forest_layout.gd` 的 `CELL_SIZE=32`，每区块 512×512 逻辑 px，默认投影 512×352 px |
-| 数据窗口 | 半径 11，23×23、共 529 块 → 范围保持，允许边加载边移动 | `chunk_world.gd` 的 `DATA_RADIUS`。以玩家区块为中心的正方形，移动时改为补齐当前窗口。远处仅回收 RAM，返回从磁盘读取 |
+| 数据窗口 | 每跨 1 块重新居中 → 外沿 4 层触发，23×23、共 529 块 | **ChunkWorld → Streaming → Data Recenter Edge Chunks（1～10）**。出生与传送以玩家位置居中，普通移动进入外圈时重定中心。近场需求超出窗口时提前调整。`DATA_RADIUS` 为 11，回访读盘 |
+| 近场场景保留 | 超出所需范围即回收 → 保留 1 层已有场景 | `chunk_world.gd` 的 `VIEW_RETENTION_CHUNKS=1`。在当前数据窗口内留一圈已创建的画面和碰撞，折返时复用 |
 | 开局输入条件 | 等待全部 529 块 → 出生半径 `1`，共 `3×3` 个场景区块 | `chunk_world.gd` 的 `SPAWN_READY_RADIUS`。近处画面和碰撞就绪后开放 WASD，剩余数据继续分帧加载。开局只判断一次 |
 | 加载边缘 | 无临时碰撞 → 在可走区块的外缘生成线段 | `chunk_world.gd` 的 `_update_streaming_boundary()`，`chunk_world.tscn` 的 `StreamingBoundary` 使用碰撞层 1。当前区块和北、西、西北三个可能拥有跨界树的区块均需实例就绪；满足时接通相邻可走区。按 F3 可看红色临时边缘 |
 | 最小场景范围 | 整张样板实例化 → 最低半径 2、最低 5×5 | **Minimum View Radius**，范围 1～5。各轴可按视野和素材伸出范围扩大，最多 11。四倍树木下，默认视口实际为横向 5、纵向 7 区块 |
 | 每帧数据加载 | 生成最多 `4` 块，目标 `2500 μs` → 值保持，预算包含读写 | **Data Chunks Per Frame** 1～16，**Data Budget Usec** 500～12000。每帧至少做一个排队区块，达到预算后暂停加做。实际单块耗时由设备决定 |
-| 每帧场景实例 | 无 → 最多 `2` 块 | **View Chunks Per Frame** 1～8。与数据预算分开，控制树、草、地面与碰撞物的接入批次 |
-| 局部显示原点 | 相对原点距离达到 `8` 区块时迁移 → 阈值保持，迁移镜头历史坐标 | **Rebase Distance Chunks** 1～32，按轴向最大距离判断。在物理帧迁移画面、碰撞和相机，世界格不变。`WorldCamera` 在玩家移动后采样，按 `1 − exp(−Camera Follow Speed × delta)` 跟随；渲染在相邻物理帧位置之间插值 |
+| 每帧场景实例 | 无 → 最多 `2` 块 → `1` 块 | **View Chunks Per Frame** 1～8（默认 `1`）。分帧均匀接入新可视区块，缓解连续移动偶发掉帧 |
+| 局部显示原点 | 相对原点距离达到 `8` 区块时迁移 → `16` 区块 | **Rebase Distance Chunks** 1～32（默认 `16`）。在物理帧迁移画面、碰撞和相机，世界格不变。`WorldCamera` 在玩家移动后采样，按 `1 − exp(−Camera Follow Speed × delta)` 跟随；渲染在相邻物理帧位置之间插值 |
+| 纯天然区块按需落盘与地图保存防抖 | 进入窗口即同步写盘 + `0.5 s` 存 `map.save` → 默认关闭提前落盘、`6.0 s` 地图防抖 | **ChunkWorld → Streaming → Eager Save Untouched Chunks（默认 `false`）**、`chunk_world.gd` `MAP_SAVE_DEBOUNCE = 6.0`。任何破坏/建造仍立即走原子事务落盘 |
 | 群系 | 样板无群系查询 → `jungle` | `chunk_generator.gd` 的 `biome_at()`。全图单一群系，泥地和苔地为丛林内地表 |
 | 世界种子 | `0` 每次抽新种子 → `0` 首次抽取 1～2147483647 后续用默认存档 | **World Seed** 非零为选定种子的存档。`chunk_generator.gd` 的 `Channel` 和 `_word()` 决定随机通道。`world.save` 记住首次创建时的 Tree Density 和 Grass Density，继续该档时沿用它们 |
 | 自然地表 | 单个出生空地＋FastNoiseLite → 连续值噪声 64／16／4 格周期 | `chunk_generator.gd` 的 `_build_moss()`。基值 `0.62`，三层权重 `0.27/0.13/0.06`，截到 0～1 再量化为 0～255。噪声取世界整数格点并平滑插值 |
@@ -217,9 +219,9 @@ T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **C
 | 参数 | 原值 → 本轮值 | 调整位置和效果 |
 | --- | --- | --- |
 | 起始物品 | 空栏 → 1 把镐子 | `chunk_world.gd` 的 `_ready()` 调用 `try_insert(PICKAXE, 1)`，开局首格入栏 |
-| 手持图标与工具尺寸 | 原统一方块/工具 15 px → 普通物品 15 px，镐子工具 `20 px` | **Player → Held Item Size**（4～32）、**Held Tool Size**（8～36 px），按玩家脚底所在排的透视倍率缩放 |
+| 手持图标与工具尺寸 | 原统一方块/工具 15 px → 普通物品 15 px，镐子工具 `20 px` → `24 px` | **Player → Held Item Size**（4～32）、**Held Tool Size**（8～36 px，默认 **`24.0`**），按玩家脚底所在排的透视倍率缩放 |
 | 物品握点 | 默认图标中心；镐子 `(0.75, 0.8)` → 镐子 `(0.8, 0.8)` | **ItemDefinition → Held Grip**，镐子覆盖值位于 `assets/items/pickaxe.tres`，归一化坐标对应木柄中线 |
-| 手部姿态与挥动 | 无 → 正、背面四帧握点；旋转角为 −8°、55°、−65°、−8° | `player_controller.gd` 的 `IDLE_GRIP_*`、`WALK_GRIPS_*`、`USE_GRIPS_*` 和 `USE_ANGLES`。右向镜像同一套姿态 |
+| 手部姿态与挥动 | 无 → 正、背面四帧握点；旋转角从 `[-8, 55, -65, -8]` 收窄为 `[-6.0, 28.0, -34.0, -6.0]`° | `player_controller.gd` 的 `IDLE_GRIP_*`、`WALK_GRIPS_*`、`USE_GRIPS_*` 和 `USE_ANGLES`。右向镜像同一套姿态 |
 | 使用动画与命中时机 | 仅素材 640 ms → 单轮 0.5 s，按原时序等比提速；进入第 3 帧命中，默认距开始约 0.227 s | **Player → Use Duration**（0.15～2 s）。`player_sprite_frames.tres` 保存原帧比例；`player_controller.gd` 的 `USE_IMPACT_FRAME=2` 指定零起算的帧索引 |
 | 格框与操作距离 | 10 格 → 8 格，含边界 | **ChunkWorld → Interaction → Interaction Range Cells**（1～20 格）。挖掘、建造、右键基地和格框提示共用 |
 | 输入与镐子伤害 | 无 → 左键启动，按住重复，5 点／轮 | `chunk_world.gd` 的 `_unhandled_input()` 转交 `mining_system.gd`，数值在 **Interaction → Pickaxe Damage**（1～99） |
@@ -239,11 +241,13 @@ T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **C
 | 信标光柱 | HUD 层静态覆盖 → `YSorted/BeamAnchor` 参与 2.5D 遮挡的动态光柱 | **ChunkWorld → Base → Base Beam Width** 为 28 px，随根部透视缩放。色调和亮度在 `base_beam.gdshader` 的 `beam_color` 与 `beam_intensity`，显示范围取决于信标本体 |
 | 初级开采器配方 | 无 → 5 石头 + 5 木头 → 1 个 | **BaseCraftPanel → Stone Cost、Wood Cost、Output Amount**。`base_craft_panel.gd` 通过 `Recipe` 结构驱动并调用混合扣料原子提交 |
 | 墙与地板配方 | 无 → 石墙 4 石头→1；木制地板 1 木头→1；石制地板 1 石头→1 | **BaseCraftPanel → Stone Wall Cost、Wood Floor Cost、Stone Floor Cost**。对应物品定义在 `assets/items/stone_wall.tres`、`wood_floor.tres`、`stone_floor.tres` |
+| 安全城门配方与属性 | 无 → 12 石头 + 3 木头 → 1 个；耐久与石墙共享 `80` 血，玩家无碰撞可通过，仅左右或上下两堵石墙间可放 | **BaseCraftPanel → Safe Gate Stone Cost（12）、Safe Gate Wood Cost（3）**；**ChunkWorld → Interaction → Stone Wall Health（80）**；`structure_catalog.gd` `Id.SAFE_GATE = 15` |
+| 哨塔立绘与投影倍率 | `1.0` → `1.5`，立绘基础高度 74 → 111 px | **ChunkWorld → Building Visuals → Watchtower Visual Scale（1.0～2.5）**。启动时传给 `BuildSystem`。塔脚以占地南缘为锚点，碰撞取单格占地 |
 | 电力装置配方 | 无 → 发电机 5 铜+10 石+5 木→1；特斯拉装置 2 铜+4 石→1 | **BaseCraftPanel → Generator Copper/Stone/Wood Cost、Tesla Copper/Stone Cost**。物品定义在 `assets/items/generator.tres`、`tesla_coil.tres` |
 | 物流装置配方 | 无 → 运输装置 2 木+2 铜→1；中继站 5 木+5 铜→1 | **BaseCraftPanel → Transporter Wood/Copper Cost、Relay Wood/Copper Cost**。物品定义在 `assets/items/item_transporter.tres`、`logistics_relay.tres` |
 | 建筑与地板放置属性 | 无 → `place_category`、`requires_floor` | `assets/items/item_definition.gd`；石墙、开采器、发电机、特斯拉、运输装置、中继站均为 `STRUCTURE (2)`，地板为 `FLOOR (1)`，工厂/仓库等建筑设为 `BUILDING (3)` 且 `requires_floor = true` |
 | 石墙与地板耐久 | 无 → 石墙 25 血 / 地板 10 血 | **ChunkWorld → Interaction → Stone Wall Health、Floor Health**（1～999），不回血；镐子拆除后掉落对应原物品 1 件 |
-| 矿脉、电力与物流装置耐久 | 开采器 20 / 发电机 30 / 特斯拉 20 / 铜矿 20 → 新增 运输装置 `15` / 中继站 `20` | **ChunkWorld → Interaction → Extractor / Generator / Tesla Coil / Transporter / Relay / Copper Mine Health**（1～999） |
+| 矿脉、电力与物流装置耐久 | 开采器 20 / 发电机 30 / 特斯拉 20 / 运输装置 15 / 中继站 20 → 分层调整：**基地最厚**（主基地 `300` / 分基地 `160`）、**城墙中等**（石墙 `80`）、**防御塔**（机枪塔 `25` / 新增哨塔 `25`）、**设施与工厂偏脆**（开采器 `12` / 发电机 `15` / 特斯拉 `10` / 运输装置 `8` / 中继站 `10` / 自动树场 `15` / 子弹与砖厂 `18`） | **ChunkWorld → Base → Main Base Max Health（50～2000）**；**ChunkWorld → Interaction → Stone Wall / Sub Base / Machine Gun / Watchtower / Extractor / Generator / Tesla Coil / Transporter / Relay / Tree Farm / Bullet Factory / Brick Factory Health** |
 | 电力传输与容量 | 传电半径 8 格 / 发电机带 5 台 / 采矿 6 秒(原必出铜) → 新增 `extractor_copper_chance = 0.3333`（2/3 石 + 1/3 铜），自动树场同占 5 台名额；移除临时参数 `tesla_max_links`，电网骨干改为全局无环 Kruskal 最小生成树（含未通电分量） | **ChunkWorld → Power → Power Range Cells、Generator Capacity、Extractor Interval、Extractor Copper Chance（0～1）** |
 | 铜矿脉与蓝水晶分布 | 铜簇概率 `0.32`、蓝水晶概率 `0.25` → 铜簇 `0.16`、蓝水晶 `0.38` | `chunk_generator.gd` 的 `COPPER_GROUP_CHANCE`、`CRYSTAL_CHUNK_CHANCE`（出生保底铜矿簇与蓝水晶保持不变） |
 | 基地仓库与吸收 | 固定 30 格 → 主基地 `30` + 每座分基地 `+5` 格，所有主/分基地自动吸取 3 格内掉落物 | `BASE_STORAGE_SLOTS=30`、**ChunkWorld → Territory → Sub Base Bonus Slots（1～20）**、**Logistics → Base Absorb Radius（1～8）**，存盘于 `player.save` |
@@ -261,3 +265,10 @@ T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **C
 | 基地产量统计与主基地保护地板 | 无 → `60 s` 环形滑窗统计 + `stats.save`（仅基地面板内查看）；`BASE_FOOTPRINT` 2×2 石砖不可挖掘/替换 | `production_stats_system.gd`（`WINDOW_SECONDS = 60`）、`chunk_save.gd`（`read/write_production_stats()`）、`build_system.gd`（`is_protected_floor()`） |
 | 24 小时昼夜时间与分档 2D 光照 | 静态日光 → `24 h` / **`24 min`**（`06:00～20:00` 白天），初始 `08:00`，夜间亮度基准 `0.30`，分档级数 **`5`**、法线强度 **`0.85`**，`16` 盏 `PointLight2D` 池，热键 **`F7` 变速 / `F8` +2h**，`time.save` 存盘 | **ChunkWorld → Time → Day Length Minutes（0.5～120）、Initial Time Hours（0～23.95）、Time Scale（0～240）、Dynamic Lighting Enabled、Night Ambient Brightness（0.08～0.85）、Night Lights Enabled、Light Shade Levels（2～10）、Light Normal Strength（0～1）** |
 | 开始界面与存档元数据 | 主场景为移动测试，读档回出生格 → 主场景切换为 `scenes/main_menu/main_menu.tscn`；`world.save` 增存 `world_name` / `updated_unix`，`player.save` 增存 `player_pos`（无数值平衡参数变动） | `project.godot`（`run/main_scene`）、`scenes/main_menu/main_menu.gd`（`DEFAULT_TREE_DENSITY=0.68`、`DEFAULT_GRASS_DENSITY=0.62`）、`scenes/chunk_world/chunk_save.gd`、`scenes/chunk_world/pause_menu.gd` |
+| 暗影敌人、哨塔、告警与复活 | 无 → 第 **`4`** 晚起生成（第 1～3 晚安全），首波延迟 `8s` / 间隔 `65s` / 基础 `4` 只（+`1`/晚，单波上限 `12`，场上上限 `40`）；暗影 **`35` 血** / `68 px/s` / `10` 伤每秒 / `18 px` 碰触秒杀玩家 / `42 px` 吞噬掉落物；机枪塔射程 **`10` 格** / `0.4s` 每发 / **`12` 伤**；哨塔 `12 木+8 石+4 铜`（通电发光并监控 **`2×2` 区块**）；死亡 **`5s`** 后主基地复活（`2s` 保护）；`combat.save` 持久化主基地耐久与击杀数 | **ChunkWorld → Enemies**（`Enemy Start Night`、`Wave *`、`Max Active Enemies`、`Shadow *`、`Watchtower Chunks Side`、`Respawn Delay Seconds`、`Respawn Invuln Seconds`）；**ChunkWorld → Factory → Turret Range Cells / Fire Interval / Bullet Damage**；**BaseCraftPanel → Watchtower Wood/Stone/Copper Cost** |
+| 二/三级警报边缘红闪参数 | 无 → 二级警报 **`3`** 次（周期 `0.70 s`、峰值透明度 `0.36`）；三级警报 **`5`** 次（周期 `0.54 s`、峰值透明度 `0.56`） | **ChunkWorld → Enemies → Alert Tier2 / Tier3 Flash Count、Cycle Seconds、Peak Alpha**（同步至 `AlertVignette`） |
+| 四生态生成尺度与过渡 | 单一丛林 (`jungle`) → 平均约 `8.3` 区块/片，边长 `46` 格，交界过渡 `5.5` 格（森林/平原/雪地/沙漠） | **ChunkWorld → Biomes → Biome Cell Side（24～96，默认 `46`）、Biome Blend Cells（1～12，默认 `5.5`）**；运行时同步到 `chunk_generator.gd` |
+| 分生态植被与岩石概率 | 全图单一树 `0.68` / 岩石 `0.36` → **森林** 树 `0.68` / 石 `0.36`（大石 `0.28`）、**平原** 树 `0.14` / 石 `0.16`（大石 `0.15`）、**雪地** 树 `0.30` / 石 `0.28`（大石 `0.35`）、**沙漠** **树 `0.0`（零树零仙人掌）** / 石 `0.32`（大石 `0.45`） | **ChunkWorld → Biomes → Plains Tree Density、Snow Tree Density、Forest/Plains/Snow/Desert Rock Chance**（森林树密度沿用 `Tree Density = 0.68`） |
+| 分生态铜矿脉与蓝水晶分布 | 全图铜 `0.16` / 蓝水晶 `0.38` → **森林** 铜 `0.03` / 晶 `0.04`、**平原** 铜 `0.04` / 晶 `0.06`、**雪地** 铜 `0.0` / **晶 `0.58`**、**沙漠** **铜 `0.34`** / 晶 `0.0`（出生保底 `(-3,3)` 水晶与 `(4,2)..` 铜簇始终保留；铜矿带 1×1 物理碰撞箱） | **ChunkWorld → Biomes → Forest/Plains/Desert Copper Chance、Forest/Plains/Snow Crystal Chance**；同步至 `chunk_generator.gd` `deposit_at()`、`build_system.gd` |
+| 岩石影子根部抬升比例 | 贴齐画布底缘 → 斜影上抬 **`0.24`**、接触阴影上抬 **`0.16`** 贴图高度 | `world_visuals.gd` `_rock_shadow_lift()` / `_rock_contact_lift()`（按贴图高 × `sprite.scale.y` 计算，仅作用于大小岩石） |
+| 沙漠裂纹砂岩/浮沙混合阈值 `edge_desert` | `0.55～0.71`（约 54%） → `0.45～0.56`（约 **`20%`** 裂纹砂岩 + **`80%`** 同向浮沙） | [chunk_ground.gdshader](file:///e:/city-wall/scenes/chunk_world/chunk_ground.gdshader#L83) |

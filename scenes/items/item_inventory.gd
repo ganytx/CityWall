@@ -93,28 +93,46 @@ func transfer_slot_to(slot_index: int, target) -> int:
 ## 动态调整库存格子上限（供建造/拆除分基地增减 5 格仓库使用）。
 ## 缩容时先尝试将尾部物品并入保留槽位，仍放不下的作为溢出 Stack 数组返回以掉落在世界地面。
 func resize_slots(new_size: int) -> Array[Stack]:
+	if maxi(0, new_size) == slots.size():
+		return []
+	var plan := preview_resize_slots(new_size)
+	var retained: Array[Stack] = plan["retained"]
+	var overflow: Array[Stack] = plan["overflow"]
+	apply_resized_slots(retained)
+	return overflow
+
+
+## 只读预演扩/缩容后的槽位副本与溢出列表，不改动当前库存，供建造事务在写盘前生成提交快照。
+func preview_resize_slots(new_size: int) -> Dictionary:
 	var target_size := maxi(0, new_size)
+	var retained := _clone_slots(slots)
 	var overflow: Array[Stack] = []
-	if target_size == slots.size():
-		return overflow
-	if target_size > slots.size():
-		slots.resize(target_size)
-		changed.emit()
-		return overflow
-	var retained: Array[Stack] = []
-	for i in range(target_size):
-		retained.append(slots[i])
-	for i in range(target_size, slots.size()):
-		var extra := slots[i]
-		if extra == null:
-			continue
-		var moved := _insert_into(retained, extra.item, extra.amount)
-		var rem := extra.amount - moved
-		if rem > 0:
-			overflow.append(Stack.new(extra.item, rem))
+	if target_size > retained.size():
+		retained.resize(target_size)
+	elif target_size < retained.size():
+		var head: Array[Stack] = []
+		for i in range(target_size):
+			head.append(retained[i])
+		for i in range(target_size, retained.size()):
+			var extra := retained[i]
+			if extra == null:
+				continue
+			var moved := _insert_into(head, extra.item, extra.amount)
+			var rem := extra.amount - moved
+			if rem > 0:
+				overflow.append(Stack.new(extra.item, rem))
+		retained = head
+	return {
+		"retained": retained,
+		"overflow": overflow,
+		"serialized": _serialize_slots(retained),
+	}
+
+
+## 在磁盘事务提交成功后正式应用已预演的扩/缩容槽位副本。
+func apply_resized_slots(retained: Array[Stack]) -> void:
 	slots = retained
 	changed.emit()
-	return overflow
 
 
 ## 消耗指定数量的同 ID 物品。库存不足时不做任何扣减并返回 false。

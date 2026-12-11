@@ -4,9 +4,13 @@
 
 `basic_extractor.png` 是为基地成品绘制的 24×24 px 像素图。物品 ID 为 `basic_extractor`，由 `basic_extractor.tres` 提供。
 
-## 石墙、木制地板与石制地板图标
+## 木制地板与石制地板图标
 
-`stone_wall.png`、`wood_floor.png`、`stone_floor.png` 均为手绘像素网格生成的 24×24 px 透明背景 RGBA 图标（参考《八方旅人》冷暖石木质感与 Minecraft 错缝砖板结构，带 1 px 深色轮廓线）。分别由 `stone_wall.tres`（ID `stone_wall`）、`wood_floor.tres`（ID `wood_floor`）、`stone_floor.tres`（ID `stone_floor`）提供。
+`wood_floor.png`、`stone_floor.png` 均为手绘像素网格生成的 24×24 px 透明背景 RGBA 图标（参考《八方旅人》冷暖石木质感与 Minecraft 错缝砖板结构，带 1 px 深色轮廓线）。分别由 `wood_floor.tres`（ID `wood_floor`）、`stone_floor.tres`（ID `stone_floor`）提供。
+
+## 石墙、安全城门与哨塔图标
+
+`stone_wall.png`（24×24 px）沿用石墙立绘的四角石垛和正面，`safe_gate.png`（16×16 px）为石门拱搭配半透明青蓝力场栅门图标，`watchtower.png`（16×16 px）取哨塔的灯室和塔尖，以保留小图中的识别度。三图分别由 `stone_wall.tres`、`safe_gate.tres` 和 `watchtower.tres` 提供。原图见 [建筑贴图来源](../world/build/SOURCE.md)。
 
 ## 铜矿、发电机、特斯拉、物流与领地农林设施图标
 

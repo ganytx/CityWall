@@ -366,6 +366,52 @@ func write_time_state(day_count: int, time_hours: float) -> Error:
 	})
 
 
+## 读取当前种子的战斗持久化状态（主基地剩余耐久、累计击杀与待复活状态）。无存档返回空字典且 last_code == OK。
+func read_combat_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("combat.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_hp: Variant = record.get("main_base_health")
+	var saved_kills: Variant = record.get("enemies_killed", 0)
+	var saved_pending: Variant = record.get("pending_respawn", false)
+	var saved_respawn: Variant = record.get("respawn_remaining", 0.0)
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not (saved_hp is float or saved_hp is int)
+			or not saved_kills is int or int(saved_kills) < 0
+			or not saved_pending is bool
+			or not (saved_respawn is float or saved_respawn is int)):
+		_fail(ERR_FILE_CORRUPT, path, "战斗与主基地耐久存档无效")
+		return {}
+	var hp_val := float(saved_hp)
+	var respawn_val := float(saved_respawn)
+	if not is_finite(hp_val) or hp_val <= 0.0 or not is_finite(respawn_val) or respawn_val < 0.0:
+		_fail(ERR_FILE_CORRUPT, path, "战斗存档耐久或复活倒计时无效")
+		return {}
+	return {
+		"main_base_health": hp_val,
+		"enemies_killed": int(saved_kills),
+		"pending_respawn": bool(saved_pending),
+		"respawn_remaining": respawn_val,
+	}
+
+
+## 保存当前种子的主基地剩余耐久、击杀暗影总数与倒地待复活状态。
+func write_combat_state(main_base_health: float, enemies_killed: int, pending_respawn: bool = false, respawn_remaining: float = 0.0) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "combat.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("combat.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"main_base_health": maxf(1.0, main_base_health),
+		"enemies_killed": maxi(0, enemies_killed),
+		"pending_respawn": pending_respawn,
+		"respawn_remaining": maxf(0.0, respawn_remaining),
+	})
+
+
 ## 返回 null 且 last_code 为 OK 才代表从未存过。任何读取失败都不能让调用方退回重新生成。
 func read_chunk(coordinate: Vector2i) -> Generator.Chunk:
 	_clear_error()
@@ -460,9 +506,14 @@ func _encode_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dicti
 	return record
 
 
-## 把一个建筑的所有受影响区块与放置扣料一起提交。日志先保存旧快照，删除日志才算提交。
-## 程序在写入期间中断时，下次进世界会先恢复整笔修改，区块占格、清草和库存能对应。
-func write_build_transaction(changes: Dictionary[Vector2i, BuildChunkChange], player_slots: Variant = null, player_pos: Variant = null) -> Error:
+## 把一个建筑的所有受影响区块与放置扣料/分基地仓容变更一起提交。日志先保存旧快照，删除日志才算提交。
+## 程序在写入期间中断时，下次进世界会先恢复整笔修改，区块占格、清草、分基地领地与库存能严格对应。
+func write_build_transaction(
+	changes: Dictionary[Vector2i, BuildChunkChange],
+	player_slots: Variant = null,
+	player_pos: Variant = null,
+	player_overrides: Dictionary = {}
+) -> Error:
 	_clear_error()
 	if _world_dir.is_empty():
 		return _fail(ERR_UNCONFIGURED, BUILD_TRANSACTION_FILE, "世界目录尚未打开")
@@ -481,14 +532,20 @@ func write_build_transaction(changes: Dictionary[Vector2i, BuildChunkChange], pl
 		if last_code != OK:
 			return last_code
 		if previous.is_empty():
-			return _fail(ERR_FILE_NOT_FOUND, path, "建筑只能修改已落盘的区块")
+			# 若启用了按需落盘、纯天然未改区块尚无文件，建造提交前先写入其初始基线以便回滚事务。
+			var change := changes[coordinate]
+			var init_record := _encode_chunk(coordinate, change.data, change.data.cell_payloads, change.data.removed_nature)
+			var init_err := _write_record(path, init_record)
+			if init_err != OK:
+				return init_err
+			previous = init_record
 		if _decode_chunk(previous, coordinate) == null:
 			return _fail(ERR_FILE_CORRUPT, path, "建造前的区块存档无效")
 		previous_chunks.append(previous)
 	var journal := {"version": VERSION, "seed": seed_value, "chunks": previous_chunks}
 	var player_path := _world_dir.path_join("player.save")
 	var updated_player: Dictionary = {}
-	if player_slots != null:
+	if player_slots != null or not player_overrides.is_empty():
 		var previous_player := _read_record(player_path)
 		if last_code != OK:
 			return last_code
@@ -496,11 +553,14 @@ func write_build_transaction(changes: Dictionary[Vector2i, BuildChunkChange], pl
 			return _fail(ERR_FILE_CORRUPT, player_path, "建造前的物品栏存档无效")
 		journal["player_before"] = previous_player
 		updated_player = previous_player.duplicate()
-		updated_player["slots"] = player_slots
+		if player_slots != null:
+			updated_player["slots"] = player_slots
 		if player_pos is Vector2:
 			var pos_vec := player_pos as Vector2
 			if is_finite(pos_vec.x) and is_finite(pos_vec.y):
 				updated_player["player_pos"] = pos_vec
+		for key: Variant in player_overrides:
+			updated_player[key] = player_overrides[key]
 
 	var error := _write_record(journal_path, journal)
 	if error != OK:

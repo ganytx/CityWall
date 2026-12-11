@@ -63,6 +63,7 @@ static func can_place_structure_outside_territory(structure_id: int) -> bool:
 		StructureCatalog.Id.TRANSPORTER,
 		StructureCatalog.Id.RELAY,
 		StructureCatalog.Id.SUB_BASE,
+		StructureCatalog.Id.WATCHTOWER,
 	]
 
 
@@ -78,6 +79,23 @@ func get_all_factory_rects() -> Array[Rect2i]:
 
 func is_rect_in_territory(footprint: Rect2i) -> bool:
 	return _is_rect_covered(footprint, get_all_territory_rects())
+
+
+## 判断单格是否位于任意主基地或分基地领地内（供敌人刷怪区与越界告警判断）。
+func is_cell_in_any_territory(cell: Vector2i) -> bool:
+	for rect in get_all_territory_rects():
+		if rect.has_point(cell):
+			return true
+	return false
+
+
+## 判断单格是否为主基地所属领地范围（区分一级分领土破墙与二级主领土破墙告警）。
+func is_cell_in_main_territory(cell: Vector2i) -> bool:
+	var side_cells := maxi(1, territory_chunks_side) * Generator.SIDE
+	@warning_ignore("integer_division")
+	var half := side_cells / 2
+	var main_rect := Rect2i(Vector2i(-half, -half), Vector2i(side_cells, side_cells))
+	return main_rect.has_point(cell)
 
 
 func is_rect_in_factory_zone(footprint: Rect2i) -> bool:
@@ -181,6 +199,25 @@ static func find_teleport_landing_cell(is_main: bool, sub_cell: Vector2i, is_cel
 				if maxi(absi(dx), absi(dy)) != r:
 					continue
 				var cand := sub_cell + Vector2i(dx, dy)
+				if not is_cell_blocked.call(cand):
+					return cand
+	return null
+
+
+## 专用于主基地复活落点查找：先按主基地柱内传送逻辑查找空格，若柱内全被堵死则继续在外围预载区内向外螺旋查找空格；
+## 绝不返回被墙或建筑占用的格，全堵死时返回 null 延后复活。
+static func find_respawn_landing_cell(is_cell_blocked: Callable, max_outer_radius: int = 10) -> Variant:
+	var inner_cand: Variant = find_teleport_landing_cell(true, Vector2i.ZERO, is_cell_blocked)
+	if inner_cand != null:
+		return inner_cand
+	for r in range(3, maxi(3, max_outer_radius) + 1):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var cand := Vector2i(dx, dy)
+				if MAIN_BASE_TELEPORT_RECT.has_point(cand):
+					continue
 				if not is_cell_blocked.call(cand):
 					return cand
 	return null

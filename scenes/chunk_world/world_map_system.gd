@@ -104,33 +104,36 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 	var occupant := data.natural_at(local)
 	if occupant != null and not Generator.SPAWN_CLEAR.intersects(occupant.cells):
 		if not _is_nature_removed(occupant, data, chunk_area):
+			var b_id: int = _generator.biome_id_at(cell) if _generator != null else Generator.BiomeId.FOREST
+			var b_label := Generator.biome_display_name(b_id)
 			match occupant.kind:
 				Layout.Kind.LARGE_TREE:
 					return {
 						"cell": cell,
-						"category": "植被",
-						"name": "大树",
+						"category": "%s · 植被" % b_label,
+						"name": "%s大树" % b_label,
 						"hint": "砍伐获得木头，30% 概率掉落树种",
 						"priority": 60,
-						"color": Color(0.14, 0.39, 0.20, 1.0),
+						"color": _map_tree_color(b_id, true),
 					}
 				Layout.Kind.SMALL_TREE:
 					return {
 						"cell": cell,
-						"category": "植被",
-						"name": "小树",
+						"category": "%s · 植被" % b_label,
+						"name": "%s小树" % b_label,
 						"hint": "砍伐获得木头，30% 概率掉落树种",
 						"priority": 60,
-						"color": Color(0.20, 0.48, 0.26, 1.0),
+						"color": _map_tree_color(b_id, false),
 					}
 				Layout.Kind.SMALL_ROCK, Layout.Kind.LARGE_ROCK:
+					var rock_name := "风化砂岩" if b_id == Generator.BiomeId.DESERT else ("%s岩块" % b_label)
 					return {
 						"cell": cell,
-						"category": "岩石",
-						"name": "石头岩块",
+						"category": "%s · 岩石" % b_label,
+						"name": rock_name,
 						"hint": "开采获得石头资源",
 						"priority": 55,
-						"color": Color(0.50, 0.53, 0.57, 1.0),
+						"color": _map_rock_color(b_id),
 					}
 
 	if decoded.x == BuildSystem.FloorId.WOOD:
@@ -204,6 +207,8 @@ static func _describe_structure(sid: int) -> Dictionary:
 	match sid:
 		BuildSystem.StructureId.STONE_WALL:
 			return {"category": "防御", "name": "石墙", "hint": "阻挡怪物；受砖厂保护时可耗砖回血", "priority": 85}
+		BuildSystem.StructureId.SAFE_GATE:
+			return {"category": "防御", "name": "安全城门", "hint": "玩家可通过，暗影无法进入只能破坏；属性同石墙", "priority": 86}
 		BuildSystem.StructureId.EXTRACTOR:
 			return {"category": "设施", "name": "初级开采器", "hint": "需供电；在矿脉上自动产出铜或石头", "priority": 90}
 		BuildSystem.StructureId.GENERATOR:
@@ -228,6 +233,8 @@ static func _describe_structure(sid: int) -> Dictionary:
 			return {"category": "工厂", "name": "砖厂", "hint": "2×2 消耗基地石头产砖，自动护墙回血", "priority": 93}
 		BuildSystem.StructureId.MACHINE_GUN:
 			return {"category": "防御", "name": "机枪塔", "hint": "自动索敌射击，由附近子弹工厂供弹", "priority": 92}
+		BuildSystem.StructureId.WATCHTOWER:
+			return {"category": "防御", "name": "哨塔", "hint": "需供电；夜间发光并监控 2×2 区块告警", "priority": 92}
 		_:
 			return {"category": "建筑", "name": "未知设施", "hint": "已建造结构", "priority": 85}
 
@@ -243,7 +250,7 @@ func get_chunk_texture(coord: Vector2i) -> ImageTexture:
 	return _chunk_textures.get(coord) as ImageTexture
 
 
-## 按实际相机视野外扩一圈后的世界格矩形逐格点亮探索位图，并触发受影响区块缩略纹理重绘。
+## 按实际相机视野外扩一圈后的世界格矩形逐格点亮探索位图，并增量刷新新揭示的缩略地图像素。
 func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 	if not area.has_area():
 		return
@@ -251,6 +258,7 @@ func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 	var min_chunk := Generator.cell_to_chunk(area.position)
 	var max_chunk := Generator.cell_to_chunk(area.end - Vector2i.ONE)
 	var changed_chunks: Array[Vector2i] = []
+	var newly_revealed: Dictionary[Vector2i, Array] = {}
 
 	for cy in range(min_chunk.y, max_chunk.y + 1):
 		for cx in range(min_chunk.x, max_chunk.x + 1):
@@ -266,7 +274,7 @@ func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 			else:
 				mask = PackedByteArray()
 				mask.resize(MASK_BYTES)
-			var chunk_changed := false
+			var new_locals: Array[Vector2i] = []
 			for wy in range(inside.position.y, inside.end.y):
 				var dy := mini(wy - area.position.y, area.end.y - 1 - wy)
 				for wx in range(inside.position.x, inside.end.x):
@@ -281,10 +289,11 @@ func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 					var bit_mask := 1 << (bit_idx & 7)
 					if (mask[byte_idx] & bit_mask) == 0:
 						mask[byte_idx] = mask[byte_idx] | bit_mask
-						chunk_changed = true
-			if chunk_changed:
+						new_locals.append(Vector2i(lx, ly))
+			if not new_locals.is_empty():
 				_explored_masks[coord] = mask
 				changed_chunks.append(coord)
+				newly_revealed[coord] = new_locals
 
 	if changed_chunks.is_empty():
 		return
@@ -293,7 +302,13 @@ func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 	for coord in changed_chunks:
 		var data: Generator.Chunk = _cached_or_saved_chunk_fn.call(coord) if _cached_or_saved_chunk_fn.is_valid() else null
 		if data != null:
-			_bake_chunk(coord, data)
+			if _chunk_images.has(coord) and _chunk_textures.has(coord) and not _dirty_set.has(coord):
+				_bake_chunk_cells(coord, data, newly_revealed[coord])
+			else:
+				_bake_chunk(coord, data)
+				if _dirty_set.has(coord):
+					_dirty_set.erase(coord)
+					_dirty_queue.erase(coord)
 			baked_any = true
 		else:
 			_enqueue_dirty(coord)
@@ -378,6 +393,20 @@ func _enqueue_dirty(coord: Vector2i) -> void:
 	_dirty_queue.append(coord)
 
 
+func _bake_chunk_cells(coord: Vector2i, data: Generator.Chunk, locals: Array) -> void:
+	var img: Image = _chunk_images.get(coord) as Image
+	var tex: ImageTexture = _chunk_textures.get(coord) as ImageTexture
+	if img == null or tex == null:
+		_bake_chunk(coord, data)
+		return
+	var area := Rect2i(data.origin, Vector2i.ONE * Generator.SIDE)
+	for local_v: Variant in locals:
+		var local: Vector2i = local_v
+		var cell := data.origin + local
+		img.set_pixel(local.x, local.y, _sample_cell_color(cell, local, data, area))
+	tex.update(img)
+
+
 func _bake_chunk(coord: Vector2i, data: Generator.Chunk) -> void:
 	var mask_v: Variant = _explored_masks.get(coord)
 	if not mask_v is PackedByteArray:
@@ -428,15 +457,16 @@ func _sample_cell_color(cell: Vector2i, local: Vector2i, data: Generator.Chunk, 
 		return Color(0.22, 0.90, 1.0, 1.0) if deposit_kind == Generator.DepositKind.BLUE_CRYSTAL else Color(0.86, 0.48, 0.24, 1.0)
 
 	var occupant := data.natural_at(local)
+	var cell_biome: int = _generator.biome_id_at(cell) if _generator != null else Generator.BiomeId.FOREST
 	if occupant != null and not Generator.SPAWN_CLEAR.intersects(occupant.cells):
 		if not _is_nature_removed(occupant, data, chunk_area):
 			match occupant.kind:
 				Layout.Kind.LARGE_TREE:
-					return Color(0.14, 0.39, 0.20, 1.0)
+					return _map_tree_color(cell_biome, true)
 				Layout.Kind.SMALL_TREE:
-					return Color(0.20, 0.48, 0.26, 1.0)
+					return _map_tree_color(cell_biome, false)
 				Layout.Kind.SMALL_ROCK, Layout.Kind.LARGE_ROCK:
-					return Color(0.50, 0.53, 0.57, 1.0)
+					return _map_rock_color(cell_biome)
 
 	if decoded.x == BuildSystem.FloorId.WOOD:
 		return Color(0.55, 0.41, 0.26, 1.0)
@@ -444,7 +474,34 @@ func _sample_cell_color(cell: Vector2i, local: Vector2i, data: Generator.Chunk, 
 		return Color(0.45, 0.49, 0.54, 1.0)
 
 	var moss := data.moss_at(local)
-	return Color(0.33, 0.26, 0.19, 1.0).lerp(Color(0.23, 0.38, 0.23, 1.0), moss)
+	var c_forest := Color(0.33, 0.26, 0.19, 1.0).lerp(Color(0.23, 0.38, 0.23, 1.0), moss)
+	if _generator == null:
+		return c_forest
+	var bw := _generator.biome_weights_at(cell)
+	var c_plains := Color(0.43, 0.48, 0.25, 1.0).lerp(Color(0.34, 0.45, 0.24, 1.0), moss)
+	var c_snow := Color(0.58, 0.65, 0.71, 1.0).lerp(Color(0.77, 0.83, 0.88, 1.0), moss)
+	var c_desert := Color(0.59, 0.45, 0.29, 1.0).lerp(Color(0.72, 0.58, 0.36, 1.0), moss)
+	return c_forest * bw.r + c_plains * bw.g + c_snow * bw.b + c_desert * bw.a
+
+
+static func _map_tree_color(biome_id: int, large: bool) -> Color:
+	match biome_id:
+		Generator.BiomeId.PLAINS:
+			return Color(0.24, 0.52, 0.22, 1.0) if large else Color(0.30, 0.58, 0.27, 1.0)
+		Generator.BiomeId.SNOW:
+			return Color(0.24, 0.44, 0.44, 1.0) if large else Color(0.30, 0.52, 0.52, 1.0)
+		_:
+			return Color(0.14, 0.39, 0.20, 1.0) if large else Color(0.20, 0.48, 0.26, 1.0)
+
+
+static func _map_rock_color(biome_id: int) -> Color:
+	match biome_id:
+		Generator.BiomeId.SNOW:
+			return Color(0.65, 0.70, 0.76, 1.0)
+		Generator.BiomeId.DESERT:
+			return Color(0.64, 0.49, 0.35, 1.0)
+		_:
+			return Color(0.50, 0.53, 0.57, 1.0)
 
 
 func _is_solid_nature_present(local: Vector2i, data: Generator.Chunk, chunk_area: Rect2i) -> bool:
@@ -469,6 +526,8 @@ static func _color_for_structure(sid: int) -> Color:
 	match sid:
 		BuildSystem.StructureId.STONE_WALL:
 			return Color(0.74, 0.77, 0.82, 1.0)
+		BuildSystem.StructureId.SAFE_GATE:
+			return Color(0.34, 0.78, 0.84, 1.0)
 		BuildSystem.StructureId.EXTRACTOR, BuildSystem.StructureId.GENERATOR, BuildSystem.StructureId.TESLA_COIL:
 			return Color(0.95, 0.72, 0.28, 1.0)
 		BuildSystem.StructureId.TRANSPORTER, BuildSystem.StructureId.RELAY:
@@ -483,5 +542,7 @@ static func _color_for_structure(sid: int) -> Color:
 			return Color(0.92, 0.54, 0.26, 1.0)
 		BuildSystem.StructureId.MACHINE_GUN:
 			return Color(0.34, 0.78, 1.0, 1.0)
+		BuildSystem.StructureId.WATCHTOWER:
+			return Color(0.98, 0.82, 0.34, 1.0)
 		_:
 			return Color(0.75, 0.75, 0.75, 1.0)

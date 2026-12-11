@@ -12,6 +12,7 @@ const COPPER_ITEM = preload("res://assets/items/copper.tres")
 const STONE_ITEM = preload("res://assets/items/stone.tres")
 
 signal state_changed
+signal network_rebuilt
 
 const CELL_SIZE: float = float(Generator.CELL_SIZE)
 const TIP_OFFSET_EXTRACTOR: float = -26.0
@@ -20,6 +21,7 @@ const TIP_OFFSET_TESLA: float = -84.0
 const TIP_OFFSET_TREE_FARM: float = -22.0
 const TIP_OFFSET_FACTORY: float = -34.0
 const TIP_OFFSET_MACHINE_GUN: float = -22.0
+const TIP_OFFSET_WATCHTOWER: float = -54.0
 const ARC_SEGMENTS: int = 6
 
 # 供电节点的类型和占地沿用建筑目录，电力存档复用同一组稳定编号。
@@ -373,12 +375,40 @@ func get_node_debug_text(cell: Vector2i) -> String:
 			if node.powered:
 				return "机枪塔  已通电（网格 %d/%d）" % [node.component_used, node.component_capacity]
 			return "机枪塔  未通电（需8格内特斯拉且发电机未满载）"
+		NodeKind.WATCHTOWER:
+			if node.powered:
+				return "哨塔  已通电 · 夜间照明并监控 32×32 格防线（网格 %d/%d）" % [node.component_used, node.component_capacity]
+			return "哨塔  未通电（需8格内特斯拉；通电后发光并开启防线告警）"
 		_:
 			return ""
 
 
+## 返回全部已通电哨塔的世界格坐标，供昼夜照明、大地图监控框与受击告警校验使用。
+func get_powered_watchtower_cells() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for node: PowerNode in _nodes.values():
+		if node.kind == NodeKind.WATCHTOWER and node.powered:
+			result.append(node.cell)
+	result.sort()
+	return result
+
+
+## 判断指定格是否处于任意一座已通电哨塔的管辖范围内（默认 2×2 区块 = 32×32 格）。
+func is_cell_in_watchtower_range(cell: Vector2i, chunks_side: int = 2) -> bool:
+	var side_cells := maxi(1, chunks_side) * Generator.SIDE
+	@warning_ignore("integer_division")
+	var half := side_cells / 2
+	for node: PowerNode in _nodes.values():
+		if node.kind != NodeKind.WATCHTOWER or not node.powered:
+			continue
+		var rect := Rect2i(node.cell - Vector2i(half, half), Vector2i(side_cells, side_cells))
+		if rect.has_point(cell):
+			return true
+	return false
+
+
 ## 对全部发电机与特斯拉中继按欧氏距离构造全局 Kruskal 最小生成树（无环且覆盖未通电分量），
-## 再为含发电机的连通分量内距特斯拉 8 格以内的耗电设备按安装顺序分配供电名额。
+## 再为含发电机的连通分量内距特斯拉 8 格以内的耗电设备按安装顺序无线分配供电名额（特斯拉与设备之间不绘制电弧）。
 func _rebuild_network() -> void:
 	_active_edges.clear()
 	var backbones: Array[PowerNode] = []
@@ -478,7 +508,7 @@ func _rebuild_network() -> void:
 			var member: PowerNode = member_v
 			member.powered = true
 
-		# 为距本分量内已通电特斯拉 8 格内的耗电设备分配名额；先绘制未通电指导线，再绘制通电电弧。
+		# 为距本分量内已通电特斯拉 8 格内的耗电设备无线分配名额；特斯拉与耗电设备之间不生成电弧线段。
 		var used := 0
 		var comp_extractors: Array[PowerNode] = []
 		for ext in extractors:
@@ -498,7 +528,6 @@ func _rebuild_network() -> void:
 				powered_extractors[ext.cell] = true
 				comp_extractors.append(ext)
 				used += 1
-				_add_arc(nearest_tesla.cell, nearest_tesla.kind, ext.cell, ext.kind, true)
 
 		for member_v: Variant in members:
 			var member: PowerNode = member_v
@@ -524,6 +553,7 @@ func _rebuild_network() -> void:
 
 	if _power_arcs_node != null:
 		_power_arcs_node.queue_redraw()
+	network_rebuilt.emit()
 
 
 static func _dsu_find(parent: Array[int], idx: int) -> int:
@@ -587,6 +617,8 @@ func _endpoint_view(cell: Vector2i, kind: int) -> Vector2:
 		tip_y = TIP_OFFSET_FACTORY
 	elif kind == NodeKind.MACHINE_GUN:
 		tip_y = TIP_OFFSET_MACHINE_GUN
+	elif kind == NodeKind.WATCHTOWER:
+		tip_y = TIP_OFFSET_WATCHTOWER
 	return _projection.project_drawn(root) + Vector2(0.0, tip_y * weight)
 
 
@@ -626,6 +658,7 @@ static func _is_consumer_kind(kind: int) -> bool:
 		NodeKind.BULLET_FACTORY,
 		NodeKind.BRICK_FACTORY,
 		NodeKind.MACHINE_GUN,
+		NodeKind.WATCHTOWER,
 	]
 
 

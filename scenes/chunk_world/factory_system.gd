@@ -1,5 +1,5 @@
 extends RefCounted
-## 管理基地工业设施（子弹工厂、砖厂）的限速生产、32×32 格蓝线覆盖与补给逻辑，
+## 管理基地工业设施（子弹工厂、砖厂）的限速生产、停电自动暂停与闪电标志、地面避障横平竖直蓝色电线，
 ## 以及防御设施（机枪塔，弹容量 10、可旋转炮头、自动装填与对外射击接口）。
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
@@ -28,6 +28,7 @@ class FactoryState:
 	var supply_timer: float = 0.0
 	var rr_index: int = 0
 	var paused: bool = false
+	var last_visual_paused: int = -1
 
 
 class TurretState:
@@ -35,6 +36,8 @@ class TurretState:
 	var ammo: int = 0
 	var aim_angle: float = 0.0
 	var sweep_phase: float = 0.0
+	var fire_cooldown: float = 0.0
+	var engaged: bool = false
 
 
 class RepairLink:
@@ -48,6 +51,7 @@ class SupplyPulse:
 	var from_offset: Vector2
 	var to_cell: Vector2i
 	var to_offset: Vector2
+	var path_cells: Array[Vector2i] = []
 	var progress: float = 0.0
 	var duration: float = PULSE_DURATION
 	var is_repair: bool = false
@@ -70,8 +74,12 @@ var brick_heal_amount: float = 10.0
 
 var machine_gun_max_ammo: int = 10
 var turret_sweep_speed: float = 0.65
+var turret_range_cells: float = 10.0
+var turret_fire_interval: float = 0.40
+var turret_bullet_damage: float = 12.0
 
 var _lines_node: Node2D
+var _ground_wires_node: Node2D
 var _projection: WorldProjection
 var _power_system: PowerSystem
 var _base_inventory: Inventory
@@ -81,6 +89,7 @@ var _repair_wall_fn: Callable
 var _sync_turret_visual_fn: Callable
 var _sync_factory_visual_fn: Callable
 var _is_cell_active_fn: Callable
+var _is_obstacle_fn: Callable
 
 var _factories: Dictionary[Vector2i, FactoryState] = {}
 var _turrets: Dictionary[Vector2i, TurretState] = {}
@@ -88,6 +97,9 @@ var _active_stone_walls: Dictionary[Vector2i, bool] = {}
 var _unprotected_walls: Dictionary[Vector2i, bool] = {}
 var _repair_links: Dictionary[Vector2i, RepairLink] = {}
 var _pulses: Array[SupplyPulse] = []
+var _wire_paths: Dictionary[String, Array] = {}
+var _brick_wall_anchors: Dictionary[Vector2i, Array] = {}
+var _wire_paths_dirty: bool = true
 var _fx_time: float = 0.0
 var _lines_dirty: bool = false
 var _save_dirty: bool = false
@@ -117,6 +129,38 @@ func configure(
 	_is_cell_active_fn = is_cell_active_fn
 
 
+## 绑定地面铺设层画布与纯内存占地判定回调，供横平竖直蓝色电线避障布线与脉冲绘制。
+func set_ground_wires_layer(ground_wires_node: Node2D, is_obstacle_fn: Callable) -> void:
+	_ground_wires_node = ground_wires_node
+	_is_obstacle_fn = is_obstacle_fn
+	invalidate_wire_paths()
+
+
+func invalidate_wire_paths() -> void:
+	_wire_paths_dirty = true
+	if _ground_wires_node != null:
+		_ground_wires_node.queue_redraw()
+
+
+func is_factory_powered(root: Vector2i) -> bool:
+	return _power_system != null and _power_system.is_powered(root)
+
+
+func is_factory_effectively_paused(root: Vector2i) -> bool:
+	var f: FactoryState = _factories.get(root)
+	return f == null or f.paused or not is_factory_powered(root)
+
+
+func sync_all_factory_visuals() -> void:
+	for f: FactoryState in _factories.values():
+		_sync_single_factory_visual(f)
+	_lines_dirty = true
+	if _lines_node != null:
+		_lines_node.queue_redraw()
+	if _ground_wires_node != null:
+		_ground_wires_node.queue_redraw()
+
+
 func register_structure(root: Vector2i, structure_id: int) -> void:
 	if structure_id == SID_BULLET_FACTORY or structure_id == SID_BRICK_FACTORY:
 		if not _factories.has(root) or _factories[root].kind != structure_id:
@@ -141,7 +185,7 @@ func register_structure(root: Vector2i, structure_id: int) -> void:
 		else:
 			_sync_single_turret_visual(_turrets[root])
 			_lines_dirty = true
-	elif structure_id == SID_STONE_WALL:
+	elif StructureCatalog.is_wall_like(structure_id):
 		register_active_wall(root)
 
 
@@ -153,7 +197,7 @@ func unregister_structure(root: Vector2i, structure_id: int) -> void:
 	elif structure_id == SID_MACHINE_GUN:
 		if _turrets.erase(root):
 			_mark_topology_dirty(true)
-	elif structure_id == SID_STONE_WALL:
+	elif StructureCatalog.is_wall_like(structure_id):
 		_active_stone_walls.erase(root)
 		if _unprotected_walls.erase(root):
 			_mark_topology_dirty(true)
@@ -165,11 +209,13 @@ func register_active_wall(cell: Vector2i) -> void:
 	if not _active_stone_walls.has(cell):
 		_active_stone_walls[cell] = true
 		_lines_dirty = true
+		invalidate_wire_paths()
 
 
 func unregister_active_wall(cell: Vector2i) -> void:
 	if _active_stone_walls.erase(cell):
 		_lines_dirty = true
+		invalidate_wire_paths()
 
 
 func toggle_factory_paused(root: Vector2i) -> bool:
@@ -246,8 +292,15 @@ func advance(delta: float) -> void:
 
 	for root: Vector2i in _factories:
 		var f: FactoryState = _factories[root]
-		# 本体暂停色只在暂停切换或近场视图创建时更新，运行计时和供弹无需重复查找贴图。
-		if f.paused or _power_system == null or not _power_system.is_powered(root):
+		var powered_now := is_factory_powered(root)
+		var visual_flag := 1 if (f.paused or not powered_now) else 0
+		if f.last_visual_paused != visual_flag:
+			_sync_single_factory_visual(f)
+			_lines_dirty = true
+			if _ground_wires_node != null:
+				_ground_wires_node.queue_redraw()
+		# 无电或手动停产时暂停消耗与产出，保留当前库存与计时；重新接电后可自动继续。
+		if f.paused or not powered_now:
 			continue
 		if f.kind == SID_BULLET_FACTORY:
 			if f.buffer + bullet_batch_output <= bullet_buffer_max:
@@ -316,6 +369,7 @@ func advance(delta: float) -> void:
 								_repair_links[root] = link
 							link.wall_cell = target_wall
 							link.ttl = REPAIR_LINK_TTL
+							invalidate_wire_paths()
 							_spawn_pulse(root, Vector2(1.0, 1.0), target_wall, Vector2(0.5, 0.5), true)
 							_lines_dirty = true
 							_save_dirty = true
@@ -327,7 +381,7 @@ func advance(delta: float) -> void:
 	for cell: Vector2i in _turrets:
 		var t: TurretState = _turrets[cell]
 		var powered := _power_system != null and _power_system.is_powered(cell)
-		if powered and t.ammo > 0:
+		if powered and t.ammo > 0 and not t.engaged:
 			t.sweep_phase = fmod(t.sweep_phase + delta * turret_sweep_speed, TAU)
 			t.aim_angle = 0.48 * sin(t.sweep_phase)
 		_sync_single_turret_visual(t)
@@ -346,17 +400,51 @@ func advance(delta: float) -> void:
 		if pulse.progress >= pulse.duration:
 			_pulses.remove_at(i)
 
-	if _lines_node != null:
-		var has_visuals := (
-			_lines_dirty
-			or not _factories.is_empty()
-			or not _pulses.is_empty()
-			or not _repair_links.is_empty()
-			or not _active_stone_walls.is_empty()
-		)
-		if has_visuals:
-			_lines_dirty = false
+	var has_visuals := (
+		_lines_dirty
+		or not _factories.is_empty()
+		or not _pulses.is_empty()
+		or not _repair_links.is_empty()
+		or not _active_stone_walls.is_empty()
+	)
+	if has_visuals:
+		_lines_dirty = false
+		if _lines_node != null:
 			_lines_node.queue_redraw()
+		if _ground_wires_node != null:
+			_ground_wires_node.queue_redraw()
+
+
+## 推进机枪塔自动索敌与开火：通电且弹药充足时在逻辑世界坐标系下锁定射程内最近暗影并消耗 1 发子弹。
+func advance_turret_combat(delta: float, find_target_fn: Callable, damage_enemy_fn: Callable, on_shot_fn: Callable = Callable()) -> void:
+	if not find_target_fn.is_valid() or not damage_enemy_fn.is_valid():
+		return
+	var range_px := maxf(1.0, turret_range_cells) * CELL_SIZE
+	var cooldown_step := maxf(0.08, turret_fire_interval)
+	for cell: Vector2i in _turrets:
+		var t: TurretState = _turrets[cell]
+		if t.fire_cooldown > 0.0:
+			t.fire_cooldown = maxf(0.0, t.fire_cooldown - delta)
+		if t.ammo <= 0 or _power_system == null or not _power_system.is_powered(cell):
+			t.engaged = false
+			continue
+		var gun_world_ground := (Vector2(cell) + Vector2(0.5, 0.5)) * CELL_SIZE
+		var target_v: Variant = find_target_fn.call(gun_world_ground, range_px)
+		var target: Dictionary = target_v if target_v is Dictionary else {}
+		if target.is_empty():
+			t.engaged = false
+			continue
+		t.engaged = true
+		var target_pos: Vector2 = target["ground_pos"]
+		t.aim_angle = (target_pos - gun_world_ground).angle()
+		if t.fire_cooldown <= 0.0:
+			t.ammo -= 1
+			t.fire_cooldown = cooldown_step
+			damage_enemy_fn.call(int(target["id"]), turret_bullet_damage)
+			if on_shot_fn.is_valid():
+				on_shot_fn.call(gun_world_ground, target_pos)
+			_save_dirty = true
+		_sync_single_turret_visual(t)
 
 
 ## 为后续怪物战斗预留的机枪塔开火接口：通电且有弹时转向目标逻辑像素并消耗 1 发子弹。
@@ -382,7 +470,12 @@ func get_turret_ammo(cell: Vector2i) -> int:
 func get_debug_text(root: Vector2i) -> String:
 	var f: FactoryState = _factories.get(root)
 	if f != null:
-		var state_note := "已停产(右键恢复)" if f.paused else "运行中(右键暂停)"
+		var powered_now := is_factory_powered(root)
+		var state_note := "供电运行中(右键暂停)"
+		if not powered_now:
+			state_note = "未通电且已手动停产" if f.paused else "未通电(已自动暂停 · 重新接电后自动继续)"
+		elif f.paused:
+			state_note = "已手动停产(右键恢复)"
 		if f.kind == SID_BULLET_FACTORY:
 			var linked := get_bullet_factory_targets(root).size()
 			return "%s · 子弹库存 %d/%d · 连接机枪 %d · 蓝线范围 %d×%d格" % [
@@ -407,7 +500,8 @@ func get_debug_text(root: Vector2i) -> String:
 	return ""
 
 
-## 绘制分段透视投影的子弹工厂蓝线、砖厂修复蓝线、脉冲光点、暂停特效、石墙保护绿色微粒与 4×4 地板预览。
+## 绘制地面之上的工厂层反馈：4×4 地板预览、供电闪电符号、无电/手动停产特效与受保护石墙微粒；
+## 工厂与设施之间的连接已改至地面层（draw_factory_ground_wires），此处不再绘制空中蓝线。
 func draw_factory_lines(canvas: Node2D, pad_preview: Dictionary) -> void:
 	var pad_root_v: Variant = pad_preview.get("root")
 	if bool(pad_preview.get("visible", false)) and pad_root_v is Vector2i:
@@ -418,52 +512,67 @@ func draw_factory_lines(canvas: Node2D, pad_preview: Dictionary) -> void:
 		_draw_projected_cell_rect(canvas, pad_rect, pad_color, 1.5)
 
 	for root: Vector2i in _factories:
-		var f := _factories[root]
+		var f: FactoryState = _factories[root]
 		var root_active: bool = not _is_cell_active_fn.is_valid() or bool(_is_cell_active_fn.call(root))
-		if f.kind == SID_BULLET_FACTORY:
-			var targets := get_bullet_factory_targets(root)
-			if not targets.is_empty():
-				var v0 := _ground_view_pos(root, Vector2(1.0, 1.0))
-				var outer_c := Color(0.28, 0.36, 0.46, 0.20) if f.paused else Color(0.16, 0.58, 1.0, 0.28)
-				var inner_c := Color(0.45, 0.54, 0.66, 0.48) if f.paused else Color(0.45, 0.85, 1.0, 0.88)
-				var p0 := _project_offset_point(v0, -16.0)
-				for t_cell in targets:
-					if not root_active and not _is_cell_active_fn.call(t_cell):
-						continue
-					var v1 := _ground_view_pos(t_cell, Vector2(0.5, 0.5))
-					var p1 := _project_offset_point(v1, -12.0)
-					_draw_projected_segment(canvas, v0, -16.0, v1, -12.0, outer_c, 3.0)
-					_draw_projected_segment(canvas, v0, -16.0, v1, -12.0, inner_c, 1.2)
-					canvas.draw_circle(p0, 2.0, inner_c)
-					canvas.draw_circle(p1, 2.0, inner_c)
-		if f.paused and root_active:
+		if not root_active:
+			continue
+		var powered_now := is_factory_powered(root)
+		if not powered_now:
+			# 无电自动进入暂停状态，显示暂停标记与提示徽标。
 			_draw_factory_pause_fx(canvas, root)
+		elif f.paused:
+			# 通电但手动右键停产：保留暂停徽标并在右上方展示缩小闪电符号表示电力已接入。
+			_draw_factory_pause_fx(canvas, root)
+			_draw_factory_power_icon(canvas, root, true)
+		else:
+			# 供电运行中：上方绘制发光闪电符号。
+			_draw_factory_power_icon(canvas, root, false)
+
+	_draw_protected_wall_particles(canvas)
+
+
+## 在地面铺设层绘制避开占地物体的横平竖直蓝色电线与地上行进的补给脉冲。
+func draw_factory_ground_wires(canvas: Node2D) -> void:
+	_rebuild_wire_paths_if_dirty()
+
+	for root: Vector2i in _factories:
+		var f: FactoryState = _factories[root]
+		var root_active: bool = not _is_cell_active_fn.is_valid() or bool(_is_cell_active_fn.call(root))
+		var active_wire: bool = not f.paused and is_factory_powered(root)
+		var targets: Array = []
+		if f.kind == SID_BULLET_FACTORY:
+			targets = get_bullet_factory_targets(root)
+		elif _brick_wall_anchors.has(root):
+			targets = _brick_wall_anchors[root]
+
+		for target_v: Variant in targets:
+			if not target_v is Vector2i:
+				continue
+			var t_cell: Vector2i = target_v
+			if not root_active and _is_cell_active_fn.is_valid() and not bool(_is_cell_active_fn.call(t_cell)):
+				continue
+			var path_v: Variant = _wire_paths.get(_wire_key(root, t_cell))
+			if not path_v is Array:
+				continue
+			var path_cells := path_v as Array
+			if path_cells.size() < 2:
+				continue
+			_draw_ground_wire_path(canvas, path_cells, active_wire, 0.0)
 
 	for factory_root: Vector2i in _repair_links:
 		var link := _repair_links[factory_root]
-		if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(link.factory_root) and not _is_cell_active_fn.call(link.wall_cell):
+		if _is_cell_active_fn.is_valid() and not bool(_is_cell_active_fn.call(link.factory_root)) and not bool(_is_cell_active_fn.call(link.wall_cell)):
+			continue
+		var path_cells := _get_or_build_wire_path(link.factory_root, link.wall_cell)
+		if path_cells.size() < 2:
 			continue
 		var alpha := clampf(link.ttl / REPAIR_LINK_TTL, 0.25, 1.0)
-		var v0 := _ground_view_pos(link.factory_root, Vector2(1.0, 1.0))
-		var v1 := _ground_view_pos(link.wall_cell, Vector2(0.5, 0.5))
-		_draw_projected_segment(canvas, v0, -16.0, v1, -10.0, Color(0.18, 0.65, 1.0, 0.32 * alpha), 3.4)
-		_draw_projected_segment(canvas, v0, -16.0, v1, -10.0, Color(0.58, 0.92, 1.0, 0.92 * alpha), 1.5)
-		canvas.draw_circle(_project_offset_point(v1, -10.0), 2.4, Color(0.68, 0.96, 1.0, 0.92 * alpha))
+		_draw_ground_wire_path(canvas, path_cells, true, alpha)
 
 	for pulse in _pulses:
-		if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(pulse.from_cell) and not _is_cell_active_fn.call(pulse.to_cell):
+		if _is_cell_active_fn.is_valid() and not bool(_is_cell_active_fn.call(pulse.from_cell)) and not bool(_is_cell_active_fn.call(pulse.to_cell)):
 			continue
-		var ratio := clampf(pulse.progress / maxf(0.05, pulse.duration), 0.0, 1.0)
-		var v0 := _ground_view_pos(pulse.from_cell, pulse.from_offset)
-		var v1 := _ground_view_pos(pulse.to_cell, pulse.to_offset)
-		var vm := v0.lerp(v1, ratio)
-		var tip := lerpf(-16.0, -11.0, ratio)
-		var pos := _project_offset_point(vm, tip)
-		var pulse_scale := _projection.drawn_scale_at(vm.y)
-		canvas.draw_circle(pos, 3.0 * pulse_scale, Color(0.28, 0.78, 1.0, 0.45))
-		canvas.draw_circle(pos, 1.7 * pulse_scale, Color(0.86, 0.98, 1.0, 0.98))
-
-	_draw_protected_wall_particles(canvas)
+		_draw_ground_pulse(canvas, pulse)
 
 
 func pop_save_dirty() -> bool:
@@ -547,6 +656,7 @@ func deserialize(data: Dictionary) -> bool:
 		_unprotected_walls[Vector2i(int(cell_v[0]), int(cell_v[1]))] = true
 	_save_dirty = false
 	_lines_dirty = true
+	invalidate_wire_paths()
 	return true
 
 
@@ -578,6 +688,10 @@ func _spawn_pulse(from_cell: Vector2i, from_off: Vector2, to_cell: Vector2i, to_
 	p.to_cell = to_cell
 	p.to_offset = to_off
 	p.is_repair = is_repair
+	var path_arr := _get_or_build_wire_path(from_cell, to_cell)
+	for step_v: Variant in path_arr:
+		if step_v is Vector2i:
+			p.path_cells.append(step_v as Vector2i)
 	_pulses.append(p)
 
 
@@ -589,8 +703,10 @@ func _sync_single_turret_visual(t: TurretState) -> void:
 
 
 func _sync_single_factory_visual(f: FactoryState) -> void:
+	var eff_paused := f.paused or not is_factory_powered(f.root)
+	f.last_visual_paused = 1 if eff_paused else 0
 	if _sync_factory_visual_fn.is_valid():
-		_sync_factory_visual_fn.call(f.root, f.paused)
+		_sync_factory_visual_fn.call(f.root, eff_paused)
 
 
 func _ground_view_pos(cell: Vector2i, cell_offset: Vector2) -> Vector2:
@@ -644,6 +760,251 @@ func _draw_factory_pause_fx(canvas: Node2D, root: Vector2i) -> void:
 		canvas.draw_circle(center + Vector2(0.0, -7.0 * s) + drift, 1.6 * s, Color(0.95, 0.58, 0.32, a))
 
 
+func _draw_factory_power_icon(canvas: Node2D, root: Vector2i, compact: bool) -> void:
+	var v_base := _ground_view_pos(root, Vector2(1.0, 1.0))
+	var s := _projection.drawn_scale_at(v_base.y)
+	var bob := sin(_fx_time * 3.2) * 1.4
+	var center := _project_offset_point(v_base, -32.0 + bob)
+	var icon_scale := s
+	if compact:
+		center += Vector2(11.0 * s, -3.0 * s)
+		icon_scale *= 0.72
+	var pulse := 0.76 + 0.24 * sin(_fx_time * 4.5)
+	canvas.draw_circle(center, 7.2 * icon_scale, Color(0.18, 0.78, 1.0, 0.22 * pulse))
+	canvas.draw_circle(center, 4.6 * icon_scale, Color(1.0, 0.90, 0.32, 0.24 * pulse))
+	var bolt := PackedVector2Array([
+		center + Vector2(1.6, -6.5) * icon_scale,
+		center + Vector2(-3.8, 0.4) * icon_scale,
+		center + Vector2(-0.3, 0.4) * icon_scale,
+		center + Vector2(-1.8, 6.5) * icon_scale,
+		center + Vector2(3.8, -0.5) * icon_scale,
+		center + Vector2(0.3, -0.5) * icon_scale,
+	])
+	var outline := bolt.duplicate()
+	outline.append(bolt[0])
+	canvas.draw_colored_polygon(bolt, Color(1.0, 0.92, 0.30, 0.98))
+	canvas.draw_polyline(outline, Color(0.10, 0.16, 0.24, 0.92), maxf(0.9, 1.1 * icon_scale), true)
+
+
+func _wire_key(from_root: Vector2i, to_cell: Vector2i) -> String:
+	return "%d,%d->%d,%d" % [from_root.x, from_root.y, to_cell.x, to_cell.y]
+
+
+func _get_or_build_wire_path(from_root: Vector2i, to_cell: Vector2i) -> Array:
+	_rebuild_wire_paths_if_dirty()
+	var key := _wire_key(from_root, to_cell)
+	if _wire_paths.has(key):
+		return _wire_paths[key] as Array
+	var single_target: Dictionary[Vector2i, bool] = {to_cell: true}
+	var built := _route_orthogonal_wires(from_root, single_target)
+	if built.has(to_cell):
+		var path_arr: Array = built[to_cell]
+		_wire_paths[key] = path_arr
+		return path_arr
+	return []
+
+
+func _rebuild_wire_paths_if_dirty() -> void:
+	if not _wire_paths_dirty:
+		return
+	_wire_paths_dirty = false
+	_wire_paths.clear()
+	_brick_wall_anchors.clear()
+	for root: Vector2i in _factories:
+		var f: FactoryState = _factories[root]
+		var target_set: Dictionary[Vector2i, bool] = {}
+		if f.kind == SID_BULLET_FACTORY:
+			for t_cell in get_bullet_factory_targets(root):
+				target_set[t_cell] = true
+		else:
+			var anchors := _compute_brick_wall_anchors(root)
+			_brick_wall_anchors[root] = anchors
+			for anchor in anchors:
+				target_set[anchor] = true
+			if _repair_links.has(root):
+				target_set[_repair_links[root].wall_cell] = true
+		if target_set.is_empty():
+			continue
+		var routed := _route_orthogonal_wires(root, target_set)
+		for t_cell: Vector2i in routed:
+			_wire_paths[_wire_key(root, t_cell)] = routed[t_cell]
+
+
+## 按 8 邻域连通块合并砖厂覆盖圈内的受保护城墙，每段连续城墙只引出一条至最近墙体的地面电线，避免重复杂乱连线。
+func _compute_brick_wall_anchors(factory_root: Vector2i) -> Array[Vector2i]:
+	var supply_rect := supply_rect_for_factory(factory_root)
+	var eligible: Dictionary[Vector2i, bool] = {}
+	for cell: Vector2i in _active_stone_walls:
+		if not _unprotected_walls.has(cell) and supply_rect.has_point(cell):
+			eligible[cell] = true
+	if eligible.is_empty():
+		return []
+	var f_center := Vector2(factory_root) + Vector2(1.0, 1.0)
+	var seen: Dictionary[Vector2i, bool] = {}
+	var anchors: Array[Vector2i] = []
+	for start_cell: Vector2i in eligible:
+		if seen.has(start_cell):
+			continue
+		var queue: Array[Vector2i] = [start_cell]
+		seen[start_cell] = true
+		var best_cell := start_cell
+		var best_dist := INF
+		var head := 0
+		while head < queue.size():
+			var cur := queue[head]
+			head += 1
+			var d_sq := f_center.distance_squared_to(Vector2(cur) + Vector2(0.5, 0.5))
+			if d_sq < best_dist - 0.001 or (is_equal_approx(d_sq, best_dist) and cur < best_cell):
+				best_dist = d_sq
+				best_cell = cur
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					if dx == 0 and dy == 0:
+						continue
+					var nxt := cur + Vector2i(dx, dy)
+					if eligible.has(nxt) and not seen.has(nxt):
+						seen[nxt] = true
+						queue.append(nxt)
+		anchors.append(best_cell)
+	anchors.sort()
+	return anchors
+
+
+func _route_orthogonal_wires(factory_root: Vector2i, target_set: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, Array]:
+	var bounds := supply_rect_for_factory(factory_root).grow(3)
+	for t_cell: Vector2i in target_set:
+		bounds = bounds.expand(t_cell)
+	var result: Dictionary[Vector2i, Array] = _bfs_orthogonal_from_factory(factory_root, bounds, target_set, true)
+	var remaining: Dictionary[Vector2i, bool] = {}
+	for t_cell: Vector2i in target_set:
+		if not result.has(t_cell):
+			remaining[t_cell] = true
+	if not remaining.is_empty():
+		var fallback := _bfs_orthogonal_from_factory(factory_root, bounds, remaining, false)
+		for t_cell: Vector2i in fallback:
+			result[t_cell] = fallback[t_cell]
+	return result
+
+
+## 从 2×2 工厂四格同时出发的横平竖直最短路 BFS；在等距步长中优先保持进入方向直行，减少不必要的拐弯。
+func _bfs_orthogonal_from_factory(
+	factory_root: Vector2i,
+	bounds: Rect2i,
+	target_set: Dictionary[Vector2i, bool],
+	avoid_obstacles: bool
+) -> Dictionary[Vector2i, Array]:
+	const CARDINALS: Array[Vector2i] = [
+		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+	]
+	var factory_rect := Rect2i(factory_root, Vector2i(2, 2))
+	var queue: Array[Vector2i] = []
+	var visited: Dictionary[Vector2i, bool] = {}
+	var parent: Dictionary[Vector2i, Vector2i] = {}
+	var enter_dir: Dictionary[Vector2i, Vector2i] = {}
+	var found: Dictionary[Vector2i, Array] = {}
+
+	for fy in range(factory_rect.position.y, factory_rect.end.y):
+		for fx in range(factory_rect.position.x, factory_rect.end.x):
+			var seed_cell := Vector2i(fx, fy)
+			visited[seed_cell] = true
+			enter_dir[seed_cell] = Vector2i.ZERO
+			queue.append(seed_cell)
+
+	var remaining_count := target_set.size()
+	var head := 0
+	while head < queue.size() and remaining_count > 0:
+		var cur := queue[head]
+		head += 1
+		var prev_d: Vector2i = enter_dir.get(cur, Vector2i.ZERO)
+		var dirs: Array[Vector2i] = []
+		if prev_d != Vector2i.ZERO:
+			dirs.append(prev_d)
+		for d in CARDINALS:
+			if d != prev_d:
+				dirs.append(d)
+		for d in dirs:
+			var nxt := cur + d
+			if not bounds.has_point(nxt) or visited.has(nxt):
+				continue
+			var is_target := target_set.has(nxt)
+			if not is_target and avoid_obstacles and _is_obstacle_fn.is_valid() and bool(_is_obstacle_fn.call(nxt)):
+				continue
+			visited[nxt] = true
+			parent[nxt] = cur
+			enter_dir[nxt] = d
+			if is_target:
+				var reversed: Array[Vector2i] = []
+				var trace := nxt
+				while not factory_rect.has_point(trace):
+					reversed.append(trace)
+					trace = parent[trace]
+				reversed.append(trace)
+				reversed.reverse()
+				found[nxt] = reversed
+				remaining_count -= 1
+			else:
+				queue.append(nxt)
+	return found
+
+
+func _draw_ground_wire_path(canvas: Node2D, path_cells: Array, active: bool, highlight_alpha: float) -> void:
+	var count := path_cells.size()
+	if count < 2:
+		return
+	var view_pts := PackedVector2Array()
+	var screen_pts := PackedVector2Array()
+	view_pts.resize(count)
+	screen_pts.resize(count)
+	for i in range(count):
+		var c := path_cells[i] as Vector2i
+		var vp := _ground_view_pos(c, Vector2(0.5, 0.5))
+		view_pts[i] = vp
+		screen_pts[i] = _projection.project_drawn(vp)
+
+	var mid_idx := count >> 1
+	var mid_scale := _projection.drawn_scale_at(view_pts[mid_idx].y)
+	var boost := clampf(highlight_alpha, 0.0, 1.0)
+	var shadow_col := Color(0.05, 0.11, 0.18, 0.55 if active else 0.34)
+	var outer_col := Color(0.14, 0.52, 0.96, 0.65 + 0.25 * boost) if active else Color(0.24, 0.34, 0.44, 0.42)
+	var core_col := Color(0.52, 0.90, 1.0, 0.95) if active else Color(0.48, 0.60, 0.72, 0.58)
+	if boost > 0.05:
+		outer_col = Color(0.22, 0.72, 1.0, 0.85 * boost)
+		core_col = Color(0.76, 0.97, 1.0, 0.98 * boost)
+
+	canvas.draw_polyline(screen_pts, shadow_col, maxf(1.2, 3.6 * mid_scale), false)
+	canvas.draw_polyline(screen_pts, outer_col, maxf(0.9, (2.2 + 0.6 * boost) * mid_scale), false)
+	canvas.draw_polyline(screen_pts, core_col, maxf(0.6, 1.0 * mid_scale), false)
+
+	var cap_r := maxf(0.9, 1.35 * mid_scale)
+	for i in range(1, count - 1):
+		var d_prev := (path_cells[i] as Vector2i) - (path_cells[i - 1] as Vector2i)
+		var d_next := (path_cells[i + 1] as Vector2i) - (path_cells[i] as Vector2i)
+		if d_prev != d_next:
+			canvas.draw_circle(screen_pts[i], cap_r, outer_col)
+	canvas.draw_circle(screen_pts[count - 1], maxf(1.2, 2.0 * mid_scale), core_col)
+
+
+func _draw_ground_pulse(canvas: Node2D, pulse: SupplyPulse) -> void:
+	var ratio := clampf(pulse.progress / maxf(0.05, pulse.duration), 0.0, 1.0)
+	var vm := Vector2.ZERO
+	if pulse.path_cells.size() >= 2:
+		var seg_count := pulse.path_cells.size() - 1
+		var scaled := ratio * float(seg_count)
+		var idx := clampi(floori(scaled), 0, seg_count - 1)
+		var local_t := clampf(scaled - float(idx), 0.0, 1.0)
+		var va := _ground_view_pos(pulse.path_cells[idx], Vector2(0.5, 0.5))
+		var vb := _ground_view_pos(pulse.path_cells[idx + 1], Vector2(0.5, 0.5))
+		vm = va.lerp(vb, local_t)
+	else:
+		var v0 := _ground_view_pos(pulse.from_cell, pulse.from_offset)
+		var v1 := _ground_view_pos(pulse.to_cell, pulse.to_offset)
+		vm = v0.lerp(v1, ratio)
+	var pos := _projection.project_drawn(vm)
+	var pulse_scale := _projection.drawn_scale_at(vm.y)
+	canvas.draw_circle(pos, 3.0 * pulse_scale, Color(0.28, 0.78, 1.0, 0.48))
+	canvas.draw_circle(pos, 1.6 * pulse_scale, Color(0.86, 0.98, 1.0, 0.98))
+
+
 func _draw_protected_wall_particles(canvas: Node2D) -> void:
 	if _active_stone_walls.is_empty():
 		return
@@ -688,8 +1049,11 @@ func _draw_projected_cell_rect(canvas: Node2D, rect: Rect2i, color: Color, width
 
 func _mark_topology_dirty(emit_save: bool) -> void:
 	_lines_dirty = true
+	_wire_paths_dirty = true
 	if _lines_node != null:
 		_lines_node.queue_redraw()
+	if _ground_wires_node != null:
+		_ground_wires_node.queue_redraw()
 	if emit_save:
 		_save_dirty = true
 		state_changed.emit()

@@ -17,6 +17,10 @@ const WorldMapUI = preload("res://scenes/chunk_world/world_map_ui.gd")
 const ProductionStatsSystem = preload("res://scenes/chunk_world/production_stats_system.gd")
 const DayNightSystem = preload("res://scenes/chunk_world/day_night_system.gd")
 const TimeHudBadge = preload("res://scenes/chunk_world/time_hud_badge.gd")
+const EnemySystem = preload("res://scenes/chunk_world/enemy_system.gd")
+const AlertBanner = preload("res://scenes/chunk_world/alert_banner.gd")
+const AlertVignette = preload("res://scenes/chunk_world/alert_vignette.gd")
+const GameOverMenu = preload("res://scenes/chunk_world/game_over_menu.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const ChunkSave = preload("res://scenes/chunk_world/chunk_save.gd")
@@ -41,12 +45,15 @@ const DATA_SIDE: int = DATA_RADIUS * 2 + 1
 const DATA_COUNT: int = DATA_SIDE * DATA_SIDE
 ## 出生区块和一圈邻块就绪后开放移动，内存窗口继续补齐。
 const SPAWN_READY_RADIUS: int = 1
+## 近场所需范围以外，额外留一圈已创建的画面和碰撞，供玩家掉头时复用。
+const VIEW_RETENTION_CHUNKS: int = 1
 const VIEW_MARGIN_PX: float = 192.0
 ## 前景树冠放大后会伸出原贴图范围，保留绘制和预载余量，避免在视野边缘被裁掉。
 const PERSPECTIVE_ART_MARGIN: float = 128.0
 const VIEW_FOLLOW_MARGIN: float = 64.0
 const BASE_STORAGE_SLOTS: int = 30
 const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
+const MAP_SAVE_DEBOUNCE: float = 6.0
 
 ## 0 表示首次启动抽正整数种子并记为默认世界；填写非零种子可直接打开对应存档。
 @export var world_seed: int = 0
@@ -54,11 +61,37 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_range(0.0, 1.0, 0.05) var grass_density: float = 0.62
 @export var show_grid: bool = false
 
+@export_group("Biomes")
+## 单个生态区块单元默认边长（逻辑格；46 格约合 8.3 区块/片，接近 8～9 区块尺度）。
+@export_range(24, 96, 2) var biome_cell_side: int = 46
+## 相邻生态交界的过渡宽度（逻辑格）。
+@export_range(1.0, 12.0, 0.5) var biome_blend_cells: float = 5.5
+## 平原 / 雪地树木密度（森林沿用 tree_density，沙漠恒为 0 无树无仙人掌）。
+@export_range(0.0, 1.0, 0.02) var plains_tree_density: float = 0.14
+@export_range(0.0, 1.0, 0.02) var snow_tree_density: float = 0.30
+## 各生态 4×4 组岩石生成概率（森林 / 平原 / 雪地 / 沙漠）。
+@export_range(0.0, 1.0, 0.02) var forest_rock_chance: float = 0.36
+@export_range(0.0, 1.0, 0.02) var plains_rock_chance: float = 0.16
+@export_range(0.0, 1.0, 0.02) var snow_rock_chance: float = 0.28
+@export_range(0.0, 1.0, 0.02) var desert_rock_chance: float = 0.32
+## 各生态每 8×8 格组铜矿生成概率（沙漠为主产区，雪地为 0）。
+@export_range(0.0, 1.0, 0.01) var forest_copper_chance: float = 0.03
+@export_range(0.0, 1.0, 0.01) var plains_copper_chance: float = 0.04
+@export_range(0.0, 1.0, 0.02) var desert_copper_chance: float = 0.34
+## 各生态每 16×16 区块蓝水晶生成概率（雪地为主产区，沙漠为 0）。
+@export_range(0.0, 1.0, 0.01) var forest_crystal_chance: float = 0.04
+@export_range(0.0, 1.0, 0.01) var plains_crystal_chance: float = 0.06
+@export_range(0.0, 1.0, 0.02) var snow_crystal_chance: float = 0.58
+
 @export_group("Vegetation")
 ## 相对于原贴图的基础尺寸倍率。只缩放树立绘与投影，碰撞体跟随原有占格。
 @export_range(1.0, 6.0, 0.25) var tree_visual_scale: float = 1.5
 ## 树根从占地中心向屏幕下方移动的距离，以一个逻辑格为单位。
 @export_range(0.0, 0.45, 0.01) var tree_root_lowering: float = 0.25
+
+@export_group("Building Visuals")
+## 哨塔立绘和投影的基础倍率。缩放后仍从占地南缘起立。
+@export_range(1.0, 2.5, 0.05) var watchtower_visual_scale: float = 1.5
 
 @export_group("Depth")
 ## F4 在同种子、同逻辑位置切换景深与基础显示。
@@ -79,11 +112,15 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 
 @export_group("Streaming")
 @export_range(1, 16) var data_chunks_per_frame: int = 4
-@export_range(1, 8) var view_chunks_per_frame: int = 2
+@export_range(1, 8) var view_chunks_per_frame: int = 1
 ## 读盘或生成按整区块分批，达到时间预算后把其余区块留给下一帧。
 @export_range(500, 12000, 500) var data_budget_usec: int = 2500
+## 到达 23×23 数据窗口的最外几圈时重定中心，旧窗口与新窗口重叠的部分直接复用。
+@export_range(1, 10, 1) var data_recenter_edge_chunks: int = 4
 @export_range(1, 5) var minimum_view_radius: int = 2
-@export_range(1, 32) var rebase_distance_chunks: int = 8
+@export_range(1, 32) var rebase_distance_chunks: int = 16
+## 关闭后未修改过的纯天然区块不抢在移动流送帧同步落盘，有破坏或建造时仍按原子事务立即写盘。
+@export var eager_save_untouched_chunks: bool = false
 
 @export_group("Perspective")
 ## 游戏内 F2 只切换近大远小，F4 仍控制整套景深效果。
@@ -94,6 +131,8 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_group("Base")
 ## 光柱连同横向晕光的宽度。随镜头所在排的透视倍率缩放，高度随视口延伸至上沿。
 @export_range(8.0, 64.0, 1.0) var base_beam_width: float = 28.0
+## 主基地核心最大耐久；归零时游戏结束（全建筑中耐久最高）。
+@export_range(50, 2000, 10) var main_base_max_health: int = 300
 
 @export_group("Interaction")
 ## 玩家脚底到目标格中心的欧氏距离，单位为尚未投影的世界格。
@@ -104,19 +143,20 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_range(1, 999, 1) var large_tree_health: int = 50
 @export_range(1, 999, 1) var small_rock_health: int = 15
 @export_range(1, 999, 1) var large_rock_health: int = 40
-@export_range(1, 999, 1) var stone_wall_health: int = 25
+@export_range(1, 999, 1) var stone_wall_health: int = 80
 @export_range(1, 999, 1) var floor_health: int = 10
-@export_range(1, 999, 1) var extractor_health: int = 20
-@export_range(1, 999, 1) var generator_health: int = 30
-@export_range(1, 999, 1) var tesla_coil_health: int = 20
-@export_range(1, 999, 1) var transporter_health: int = 15
-@export_range(1, 999, 1) var relay_health: int = 20
+@export_range(1, 999, 1) var extractor_health: int = 12
+@export_range(1, 999, 1) var generator_health: int = 15
+@export_range(1, 999, 1) var tesla_coil_health: int = 10
+@export_range(1, 999, 1) var transporter_health: int = 8
+@export_range(1, 999, 1) var relay_health: int = 10
 @export_range(1, 999, 1) var sapling_health: int = 5
-@export_range(1, 999, 1) var tree_farm_health: int = 25
-@export_range(1, 999, 1) var sub_base_health: int = 40
-@export_range(1, 999, 1) var bullet_factory_health: int = 35
-@export_range(1, 999, 1) var brick_factory_health: int = 35
-@export_range(1, 999, 1) var machine_gun_health: int = 35
+@export_range(1, 999, 1) var tree_farm_health: int = 15
+@export_range(1, 999, 1) var sub_base_health: int = 160
+@export_range(1, 999, 1) var bullet_factory_health: int = 18
+@export_range(1, 999, 1) var brick_factory_health: int = 18
+@export_range(1, 999, 1) var machine_gun_health: int = 25
+@export_range(1, 999, 1) var watchtower_health: int = 25
 @export_range(1, 999, 1) var copper_mine_health: int = 20
 @export_range(0, 99, 1) var small_tree_wood: int = 5
 @export_range(0, 99, 1) var large_tree_wood: int = 15
@@ -199,6 +239,12 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_range(1, 100, 1) var machine_gun_max_ammo: int = 10
 ## 通电且有弹的机枪塔警戒摆动速度（弧度/秒）。
 @export_range(0.0, 4.0, 0.05) var turret_sweep_speed: float = 0.65
+## 机枪塔自动索敌射程（单位：逻辑世界格）。
+@export_range(2.0, 24.0, 0.5) var turret_range_cells: float = 10.0
+## 机枪塔自动开火间隔（秒/发）。
+@export_range(0.08, 3.0, 0.02) var turret_fire_interval: float = 0.40
+## 机枪塔每发子弹对暗影造成的伤害。
+@export_range(1.0, 100.0, 1.0) var turret_bullet_damage: float = 12.0
 ## 鼠标停留在游戏物体上多久（秒）弹出详细信息浮窗。
 @export_range(0.1, 2.0, 0.05) var hover_tooltip_delay: float = 0.5
 ## 按住 Q 键开始连续丢弃物品前的等待延迟（秒）。
@@ -230,10 +276,53 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 ## 地表与立体精灵程序化法线强度（决定受光侧面明暗立体对比度）。
 @export_range(0.0, 1.0, 0.05) var light_normal_strength: float = 0.85
 
+@export_group("Enemies")
+## 第几晚起开始刷新暗影敌人（第 1~3 晚为安全夜晚，默认第 4 晚起生成）。
+@export_range(1, 20, 1) var enemy_start_night: int = 4
+## 第 4 晚及之后入夜后首波暗影出现的延迟（秒）。
+@export_range(1.0, 120.0, 1.0) var wave_first_delay_seconds: float = 8.0
+## 同晚内相邻两波暗影刷新的时间间隔（秒）。
+@export_range(10.0, 300.0, 5.0) var wave_interval_seconds: float = 65.0
+## 第 4 晚起每波基础刷怪数量。
+@export_range(1, 20, 1) var wave_base_count: int = 4
+## 第 4 晚之后每增加一晚，每波额外递增的暗影数量。
+@export_range(0, 10, 1) var wave_count_per_night: int = 1
+## 单波刷怪数量上限。
+@export_range(1, 30, 1) var wave_max_count: int = 12
+## 世界内同时存在的活跃暗影总上限。
+@export_range(5, 100, 5) var max_active_enemies: int = 40
+## 每只暗影的最大生命值。
+@export_range(5.0, 200.0, 5.0) var shadow_max_health: float = 35.0
+## 暗影向锁定领地移动的速度（逻辑像素/秒）。
+@export_range(16.0, 180.0, 2.0) var shadow_move_speed: float = 68.0
+## 暗影每次攻击建筑或石墙造成的伤害。
+@export_range(1.0, 100.0, 1.0) var shadow_attack_damage: float = 10.0
+## 暗影连续攻击建筑或石墙的间隔（秒）。
+@export_range(0.2, 5.0, 0.1) var shadow_attack_interval: float = 1.0
+## 暗影碰触秒杀玩家的判定半径（逻辑像素）。
+@export_range(8.0, 40.0, 1.0) var shadow_kill_player_radius: float = 18.0
+## 暗影经过时清除身边掉落物的半径（逻辑像素）。
+@export_range(8.0, 96.0, 2.0) var shadow_clear_drop_radius: float = 42.0
+## 每座通电哨塔管辖的警告与大地图感叹号监控范围边长（单位：区块，默认 2×2 区块 = 32×32 格）。
+@export_range(1, 6, 1) var watchtower_chunks_side: int = 2
+## 玩家被暗影秒杀后等待在主基地复活的时间（秒）。
+@export_range(1.0, 30.0, 0.5) var respawn_delay_seconds: float = 5.0
+## 玩家复活后防止再次被贴身暗影连续秒杀的短暂保护时间（秒）。
+@export_range(0.0, 10.0, 0.5) var respawn_invuln_seconds: float = 2.0
+## 二级警报触发屏幕四周红色氛围闪烁的次数、单次周期与峰值透明度。
+@export_range(1, 10, 1) var alert_tier2_flash_count: int = 3
+@export_range(0.2, 2.0, 0.05) var alert_tier2_cycle_seconds: float = 0.70
+@export_range(0.05, 0.90, 0.02) var alert_tier2_peak_alpha: float = 0.36
+## 三级警报触发屏幕四周红色氛围闪烁的次数、单次周期与峰值透明度。
+@export_range(1, 12, 1) var alert_tier3_flash_count: int = 5
+@export_range(0.2, 2.0, 0.05) var alert_tier3_cycle_seconds: float = 0.54
+@export_range(0.05, 0.90, 0.02) var alert_tier3_peak_alpha: float = 0.56
+
 @onready var world_modulate: CanvasModulate = $WorldModulate
 @onready var chunk_ground: Node2D = $ChunkGround
 @onready var shadows: Node2D = $Shadows
 @onready var contacts: Node2D = $ContactShadows
+@onready var factory_ground_wires: Node2D = $FactoryGroundWires
 @onready var streaming_edges: CollisionShape2D = $StreamingBoundary/Edges
 @onready var objects: Node2D = $YSorted
 @onready var player: PlayerController = $YSorted/Player
@@ -244,6 +333,7 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @onready var logistics_lines: Node2D = $LogisticsLines
 @onready var factory_lines: Node2D = $FactoryLines
 @onready var power_arcs: Node2D = $PowerArcs
+@onready var combat_effects: Node2D = $CombatEffects
 @onready var night_lights: Node2D = $NightLights
 @onready var grid_overlay: Node2D = $GridOverlay
 @onready var hotbar: Hotbar = $HUD/Hotbar
@@ -251,6 +341,10 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @onready var seed_label: Label = $HUD/SeedLabel
 @onready var craft_panel: BaseCraftPanel = $HUD/BaseCraftPanel
 @onready var hover_tooltip: HoverTooltip = $HUD/HoverTooltip
+@onready var alert_vignette: AlertVignette = $HUD/AlertVignette
+@onready var alert_banner: AlertBanner = $HUD/AlertBanner
+@onready var respawn_overlay: CenterContainer = $HUD/RespawnOverlay
+@onready var respawn_label: Label = $HUD/RespawnOverlay/Card/InfoLabel
 @onready var minimap_panel: PanelContainer = $HUD/MinimapPanel
 @onready var minimap_canvas: WorldMapUI = $HUD/MinimapPanel/MinimapCanvas
 @onready var time_badge: TimeHudBadge = $HUD/TimeBadge
@@ -260,6 +354,7 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @onready var full_map_close: Button = $HUD/FullMapOverlay/Card/Content/Header/CloseBtn
 @onready var full_map_canvas: WorldMapUI = $HUD/FullMapOverlay/Card/Content/MapFrame/FullMapCanvas
 @onready var pause_menu: PauseMenu = $PauseLayer/PauseOverlay
+@onready var game_over_menu: GameOverMenu = $PauseLayer/GameOverOverlay
 
 
 class ChunkView:
@@ -286,6 +381,7 @@ var _factory_system := FactorySystem.new()
 var _map_system := WorldMapSystem.new()
 var _production_stats := ProductionStatsSystem.new()
 var _day_night := DayNightSystem.new()
+var _enemy_system := EnemySystem.new()
 var _base_inventory := Inventory.new(BASE_STORAGE_SLOTS)
 var _generator: Generator
 var _save := ChunkSave.new()
@@ -297,6 +393,14 @@ var _power_save_timer: float = -1.0
 var _map_save_timer: float = -1.0
 var _stats_save_timer: float = -1.0
 var _time_save_timer: float = -1.0
+var _combat_save_timer: float = -1.0
+var _main_base_health: float = 300.0
+var _enemies_killed: int = 0
+var _player_dead: bool = false
+var _respawn_timer: float = 0.0
+var _respawn_invuln_timer: float = 0.0
+var _respawn_blocked_message: String = ""
+var _game_over: bool = false
 var _last_explore_rect := Rect2i()
 var _current_lighting: Dictionary = {}
 var _last_shadow_slant: float = INF
@@ -315,6 +419,7 @@ var _storage_error: String = ""
 ## 写盘失败时保留已加载的状态供重试。读档失败仍单独拦截，避免用未读完的状态覆盖原档。
 var _save_write_error: String = ""
 var _suppress_player_autosave: bool = false
+var _applying_sub_base_tx: bool = false
 var _exiting_world: bool = false
 # _data 保存已读盘或已经成功写盘的数据，_active 只保存有画面和碰撞的区块。
 var _data: Dictionary[Vector2i, Generator.Chunk] = {}
@@ -338,6 +443,12 @@ var _spawn_base: SpawnBase
 var _player_shadow: AnimatedSprite2D
 var _player_shadow_material: ShaderMaterial
 var _player_contact_polygon := PackedVector2Array()
+var _plains_ground_a: Texture2D
+var _plains_ground_b: Texture2D
+var _snow_ground_a: Texture2D
+var _snow_ground_b: Texture2D
+var _desert_ground_a: Texture2D
+var _desert_ground_b: Texture2D
 
 
 func _ready() -> void:
@@ -353,6 +464,7 @@ func _ready() -> void:
 	camera = world_camera
 
 	_sync_module_configs()
+	_load_biome_ground_textures()
 	_setup_view_layers()
 	_setup_perspective_geometry()
 	_tree_extent = _visuals.tree_art_extent()
@@ -408,6 +520,8 @@ func _ready() -> void:
 		_is_cell_active
 	)
 	_factory_system.state_changed.connect(_on_factory_state_changed)
+	_factory_system.set_ground_wires_layer(factory_ground_wires, _build_system.is_cell_blocked_cached)
+	_power_system.network_rebuilt.connect(_factory_system.sync_all_factory_visuals)
 	_build_system.configure(
 		objects,
 		shadows,
@@ -435,6 +549,10 @@ func _ready() -> void:
 			"storage_error": _on_build_storage_error,
 			"apply_player_payment": _apply_player_build_payment,
 			"player_ground_pos": _player_ground_pos,
+			"can_commit": _can_write_live_state,
+			"prepare_sub_base_change": _prepare_sub_base_change,
+			"apply_sub_base_change": _apply_sub_base_change,
+			"structures_changed": _on_structures_changed,
 		}
 	)
 	_mining_system.configure(
@@ -468,11 +586,33 @@ func _ready() -> void:
 			"viewport": get_viewport,
 		}
 	)
+	_enemy_system.configure(
+		objects,
+		combat_effects,
+		_visuals,
+		_projection,
+		_drop_system,
+		_build_system,
+		_mining_system,
+		_power_system,
+		_territory_system,
+		{
+			"local_origin_pixels": _local_origin_pixels,
+			"is_cell_active": _is_cell_active,
+			"cull_padding": _get_cull_padding,
+			"perspective_rate": _perspective_rate,
+			"on_alert": _on_enemy_alert,
+			"on_player_killed": _on_player_killed_by_shadow,
+			"on_main_base_damaged": _on_main_base_damaged,
+			"on_enemy_killed": _on_shadow_killed,
+			"is_game_over": _is_game_over,
+		}
+	)
 
 	craft_panel.configure(hotbar.inventory, _base_inventory, _can_reach_base, _production_stats)
 	_map_system.configure(null, _cached_or_saved_chunk)
 	minimap_canvas.configure(_map_system, _territory_system)
-	full_map_canvas.configure(_map_system, _territory_system, _power_system, _logistics_system)
+	full_map_canvas.configure(_map_system, _territory_system, _power_system, _logistics_system, _enemy_system, watchtower_chunks_side)
 	minimap_canvas.open_full_map_requested.connect(_open_full_map)
 	full_map_canvas.teleport_requested.connect(teleport_to_base)
 	full_map_canvas.hover_status_changed.connect(_on_full_map_hover_changed)
@@ -481,9 +621,13 @@ func _ready() -> void:
 	pause_menu.resume_requested.connect(_resume_from_pause)
 	pause_menu.save_requested.connect(_on_pause_save_pressed)
 	pause_menu.exit_to_menu_requested.connect(_on_pause_exit_pressed)
+	game_over_menu.reload_save_requested.connect(_on_game_over_reload_pressed)
+	game_over_menu.exit_to_menu_requested.connect(_on_game_over_exit_pressed)
 	logistics_lines.draw.connect(_draw_logistics_lines)
+	factory_ground_wires.draw.connect(_draw_factory_ground_wires)
 	factory_lines.draw.connect(_draw_factory_lines)
 	power_arcs.draw.connect(_draw_power_arcs)
+	combat_effects.draw.connect(_draw_combat_effects)
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 
 	player.position = view_at_world_cell(Generator.SPAWN_CELL)
@@ -513,10 +657,23 @@ func _ready() -> void:
 	_day_night.time_hours = initial_time_hours
 	if not _load_optional_state(_save.read_time_state, _day_night.deserialize, "世界时间存档无效"):
 		return
+	_main_base_health = float(maxi(50, main_base_max_health))
+	_enemies_killed = 0
+	if not _load_optional_state(_save.read_combat_state, _restore_combat_state, "战斗与主基地存档内容无效"):
+		return
 	if not _load_power_state():
 		return
 	_player_save_ready = true
 	_apply_day_night_lighting(true)
+	if _player_dead:
+		player.velocity = Vector2.ZERO
+		player.set_physics_process(false)
+		player.hide()
+		if _player_shadow != null:
+			_player_shadow.hide()
+		_update_respawn_overlay()
+		if respawn_overlay != null:
+			respawn_overlay.show()
 	hotbar.inventory.changed.connect(_on_player_state_changed)
 	_base_inventory.changed.connect(_on_player_state_changed)
 	_base_inventory.item_inserted.connect(_production_stats.record_in)
@@ -524,11 +681,11 @@ func _ready() -> void:
 	hotbar.selection_changed.connect(_on_hotbar_selection_changed)
 	_power_system.state_changed.connect(_save_power_state)
 	_generator = Generator.new(seed_value, _save.tree_density, _save.grass_density)
+	_sync_generator_biome_configs()
 	_build_system.set_generator(_generator)
 	_map_system.set_generator(_generator)
 	_player_chunk = Generator.cell_to_chunk(world_cell_at_view(player.position))
-	_refresh_data_window()
-	_refresh_view_window()
+	_refresh_streaming_windows()
 	_update_hud()
 
 
@@ -545,6 +702,7 @@ func _sync_module_configs() -> void:
 	_visuals.contact_shadow_opacity = contact_shadow_opacity
 	_visuals.tree_visual_scale = tree_visual_scale
 	_visuals.tree_root_lowering = tree_root_lowering
+	_build_system.watchtower_visual_scale = watchtower_visual_scale
 
 	_mining_system.interaction_range_cells = interaction_range_cells
 	_mining_system.pickaxe_damage = pickaxe_damage
@@ -566,6 +724,7 @@ func _sync_module_configs() -> void:
 	_mining_system.bullet_factory_health = bullet_factory_health
 	_mining_system.brick_factory_health = brick_factory_health
 	_mining_system.machine_gun_health = machine_gun_health
+	_mining_system.watchtower_health = watchtower_health
 	_mining_system.copper_mine_health = copper_mine_health
 	_mining_system.small_tree_wood = small_tree_wood
 	_mining_system.large_tree_wood = large_tree_wood
@@ -610,8 +769,33 @@ func _sync_module_configs() -> void:
 	_factory_system.brick_heal_amount = brick_heal_amount
 	_factory_system.machine_gun_max_ammo = machine_gun_max_ammo
 	_factory_system.turret_sweep_speed = turret_sweep_speed
+	_factory_system.turret_range_cells = turret_range_cells
+	_factory_system.turret_fire_interval = turret_fire_interval
+	_factory_system.turret_bullet_damage = turret_bullet_damage
+
+	_enemy_system.enemy_start_night = enemy_start_night
+	_enemy_system.wave_first_delay_seconds = wave_first_delay_seconds
+	_enemy_system.wave_interval_seconds = wave_interval_seconds
+	_enemy_system.wave_base_count = wave_base_count
+	_enemy_system.wave_count_per_night = wave_count_per_night
+	_enemy_system.wave_max_count = wave_max_count
+	_enemy_system.max_active_enemies = max_active_enemies
+	_enemy_system.shadow_max_health = shadow_max_health
+	_enemy_system.shadow_move_speed = shadow_move_speed
+	_enemy_system.shadow_attack_damage = shadow_attack_damage
+	_enemy_system.shadow_attack_interval = shadow_attack_interval
+	_enemy_system.shadow_kill_player_radius = shadow_kill_player_radius
+	_enemy_system.shadow_clear_drop_radius = shadow_clear_drop_radius
+	_enemy_system.watchtower_chunks_side = watchtower_chunks_side
 	if hover_tooltip != null:
 		hover_tooltip.hover_delay = hover_tooltip_delay
+	if alert_vignette != null:
+		alert_vignette.tier2_flash_count = alert_tier2_flash_count
+		alert_vignette.tier2_cycle_seconds = alert_tier2_cycle_seconds
+		alert_vignette.tier2_peak_alpha = alert_tier2_peak_alpha
+		alert_vignette.tier3_flash_count = alert_tier3_flash_count
+		alert_vignette.tier3_cycle_seconds = alert_tier3_cycle_seconds
+		alert_vignette.tier3_peak_alpha = alert_tier3_peak_alpha
 	if full_map_canvas != null:
 		full_map_canvas.hover_delay = hover_tooltip_delay
 
@@ -624,6 +808,34 @@ func _sync_module_configs() -> void:
 	_visuals.light_normal_strength = light_normal_strength
 
 	_projection.perspective_strength = _perspective_rate()
+
+
+func _load_biome_ground_textures() -> void:
+	_plains_ground_a = WorldVisuals._load_biome_tex("res://assets/world/biomes/plains/ground_meadow.png", MOSS)
+	_plains_ground_b = WorldVisuals._load_biome_tex("res://assets/world/biomes/plains/ground_path.png", DIRT)
+	_snow_ground_a = WorldVisuals._load_biome_tex("res://assets/world/biomes/snow/ground_snow.png", MOSS)
+	_snow_ground_b = WorldVisuals._load_biome_tex("res://assets/world/biomes/snow/ground_frost.png", DIRT)
+	_desert_ground_a = WorldVisuals._load_biome_tex("res://assets/world/biomes/desert/ground_sand.png", DIRT)
+	_desert_ground_b = WorldVisuals._load_biome_tex("res://assets/world/biomes/desert/ground_sandstone.png", DIRT)
+
+
+func _sync_generator_biome_configs() -> void:
+	if _generator == null:
+		return
+	_generator.biome_cell_side = biome_cell_side
+	_generator.biome_blend_cells = biome_blend_cells
+	_generator.plains_tree_density = plains_tree_density
+	_generator.snow_tree_density = snow_tree_density
+	_generator.forest_rock_chance = forest_rock_chance
+	_generator.plains_rock_chance = plains_rock_chance
+	_generator.snow_rock_chance = snow_rock_chance
+	_generator.desert_rock_chance = desert_rock_chance
+	_generator.forest_copper_chance = forest_copper_chance
+	_generator.plains_copper_chance = plains_copper_chance
+	_generator.desert_copper_chance = desert_copper_chance
+	_generator.forest_crystal_chance = forest_crystal_chance
+	_generator.plains_crystal_chance = plains_crystal_chance
+	_generator.snow_crystal_chance = snow_crystal_chance
 
 
 func _choose_seed(requested_seed: int = 0) -> void:
@@ -652,8 +864,10 @@ func _setup_view_layers() -> void:
 	var unshaded_overlay := CanvasItemMaterial.new()
 	unshaded_overlay.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	logistics_lines.material = unshaded_overlay
+	factory_ground_wires.material = unshaded_overlay
 	factory_lines.material = unshaded_overlay
 	power_arcs.material = unshaded_overlay
+	combat_effects.material = unshaded_overlay
 	grid_overlay.draw.connect(_draw_grid)
 	grid_overlay.visible = show_grid
 
@@ -718,11 +932,19 @@ func _get_cull_padding() -> Vector2:
 
 
 func _is_interaction_ready() -> bool:
-	return _movement_ready and _storage_error.is_empty()
+	return _movement_ready and _storage_error.is_empty() and not _player_dead and not _game_over
+
+
+func _can_player_collect_drops() -> bool:
+	return _movement_ready and not _player_dead and not _game_over
+
+
+func _is_game_over() -> bool:
+	return _game_over
 
 
 func _is_ui_blocking(screen_position: Vector2) -> bool:
-	if craft_panel.visible or full_map_overlay.visible or pause_menu.visible:
+	if craft_panel.visible or full_map_overlay.visible or pause_menu.visible or _game_over:
 		return true
 	if hotbar.covers_screen_point(screen_position):
 		return true
@@ -757,6 +979,7 @@ func _remove_active_prop_at(coordinate: Vector2i, cell: Vector2i) -> void:
 		chunk_view.solid_props.erase(prop)
 	_visuals.remove_prop(prop, objects, shadows)
 	_build_system.on_nature_removed(prop.placement.cells)
+	_factory_system.invalidate_wire_paths()
 	var fp := prop.placement.cells
 	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
 		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
@@ -839,6 +1062,17 @@ func _restore_logistics(state: Dictionary) -> bool:
 	return _logistics_system.deserialize(state, ItemRegistry.get_item)
 
 
+func _restore_combat_state(state: Dictionary) -> bool:
+	var hp_val := float(state.get("main_base_health", float(main_base_max_health)))
+	_main_base_health = clampf(hp_val, 1.0, float(maxi(50, main_base_max_health)))
+	_enemies_killed = maxi(0, int(state.get("enemies_killed", 0)))
+	if bool(state.get("pending_respawn", false)):
+		_player_dead = true
+		_respawn_timer = clampf(float(state.get("respawn_remaining", respawn_delay_seconds)), 0.5, maxf(1.0, respawn_delay_seconds))
+		_respawn_blocked_message = ""
+	return true
+
+
 ## 电网以存档中的绝对格为准，进入世界时只安排恢复任务，真正的扫描分摊到后续帧。
 func _load_power_state() -> bool:
 	var state := _save.read_power_state()
@@ -849,17 +1083,66 @@ func _load_power_state() -> bool:
 
 
 func _on_bases_changed() -> void:
-	var target_slots := BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots
-	var overflow := _base_inventory.resize_slots(target_slots)
-	if not overflow.is_empty() and is_inside_tree():
-		var drop_cell := world_cell_at_view(player.position)
-		for stack in overflow:
-			if stack != null and stack.item != null and stack.amount > 0:
-				_drop_system.spawn_drop(drop_cell, stack.item, stack.amount)
+	if not _applying_sub_base_tx:
+		var target_slots := BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots
+		var overflow := _base_inventory.resize_slots(target_slots)
+		if not overflow.is_empty() and is_inside_tree():
+			var drop_cell := world_cell_at_view(player.position)
+			for stack in overflow:
+				if stack != null and stack.item != null and stack.amount > 0:
+					_drop_system.spawn_drop(drop_cell, stack.item, stack.amount)
 	_logistics_system.on_bases_changed()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
-	_save_player_state()
+	if not _applying_sub_base_tx:
+		_save_player_state()
+
+
+## 预演建造或拆除分基地后的 sub_bases 清单与基地仓库缩/扩容结果，供建造事务在一次写盘中原子提交。
+func _prepare_sub_base_change(cell: Vector2i, adding: bool) -> Dictionary:
+	var sub_cells := _territory_system.get_sub_base_cells()
+	if adding:
+		if not sub_cells.has(cell):
+			sub_cells.append(cell)
+	else:
+		sub_cells.erase(cell)
+	sub_cells.sort()
+	var serialized_subs: Array = []
+	for sc in sub_cells:
+		serialized_subs.append([sc.x, sc.y])
+	var target_slots := BASE_STORAGE_SLOTS + sub_cells.size() * sub_base_bonus_slots
+	var preview := _base_inventory.preview_resize_slots(target_slots)
+	return {
+		"cell": cell,
+		"adding": adding,
+		"retained": preview["retained"],
+		"overflow": preview["overflow"],
+		"overrides": {
+			"sub_bases": serialized_subs,
+			"base_slots": preview["serialized"],
+		},
+	}
+
+
+## 在分基地建造/拆除事务落盘成功后同步内存中的领地清单与仓库容量，避免再次独立写盘造成状态撕裂。
+func _apply_sub_base_change(plan: Dictionary, drop_overflow: bool) -> void:
+	var cell: Vector2i = plan["cell"]
+	var adding := bool(plan.get("adding", false))
+	var retained: Array[Inventory.Stack] = plan["retained"]
+	var overflow: Array[Inventory.Stack] = plan["overflow"]
+	_suppress_player_autosave = true
+	_applying_sub_base_tx = true
+	_base_inventory.apply_resized_slots(retained)
+	if adding:
+		_territory_system.register_sub_base(cell)
+	else:
+		_territory_system.unregister_sub_base(cell)
+	_applying_sub_base_tx = false
+	_suppress_player_autosave = false
+	if drop_overflow and not overflow.is_empty() and is_inside_tree():
+		for stack in overflow:
+			if stack != null and stack.item != null and stack.amount > 0:
+				_drop_system.spawn_drop(cell, stack.item, stack.amount)
 
 
 func _on_player_state_changed() -> void:
@@ -964,10 +1247,18 @@ func _save_time_state() -> void:
 		_hold_for_save_retry()
 
 
+func _save_combat_state() -> void:
+	if not _can_write_live_state():
+		return
+	_combat_save_timer = -1.0
+	if _save.write_combat_state(_main_base_health, _enemies_killed, _player_dead, _respawn_timer) != OK:
+		_hold_for_save_retry()
+
+
 func _can_write_live_state() -> bool:
 	# 无法读入的新区块从未加入活动状态。允许把已经验证的世界状态保存后退出，
-	# 此处只写子系统存档，待回滚的建造例外，必须先恢复其区块和扣料。
-	return _player_save_ready and not _save.build_recovery_pending and _save_write_error.is_empty()
+	# 此处只写子系统存档，待回滚的建造例外，必须先恢复其区块和扣料；游戏结束后不覆盖原档。
+	return _player_save_ready and not _save.build_recovery_pending and _save_write_error.is_empty() and not _game_over and _main_base_health > 0.0
 
 
 ## 自动保存和手动保存走同一失败入口。暂停模拟以保留现场，修好存储条件后可以重试整次保存。
@@ -1008,6 +1299,7 @@ func save_all_state() -> bool:
 	_save_map_state()
 	_save_production_stats()
 	_save_time_state()
+	_save_combat_state()
 	if _can_write_live_state() and _save.touch_world_metadata() != OK:
 		_hold_for_save_retry()
 	return _can_write_live_state()
@@ -1016,9 +1308,7 @@ func save_all_state() -> bool:
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST or _exiting_world:
 		return
-	# 暂停菜单「退出」会在保存失败时阻断；用户直接叉掉窗口则尝试保存后无条件放行关闭。
-	if _player_save_ready:
-		save_all_state()
+	# 直接点击窗口关闭按钮（大退）不自动保存；仅还原树状态并退出，显式保存走暂停菜单「保存」或「退出」。
 	_exiting_world = true
 	var tree := get_tree()
 	if tree != null:
@@ -1049,7 +1339,7 @@ func _player_ground_pos() -> Vector2:
 
 
 func _on_viewport_size_changed() -> void:
-	_refresh_view_window()
+	_refresh_streaming_windows()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1060,7 +1350,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var rate := _perspective_rate()
 		_projection.perspective_strength = rate
 		_visuals.set_perspective_rate(rate)
-		_refresh_view_window()
+		_refresh_streaming_windows()
 		get_viewport().set_input_as_handled()
 	elif event.physical_keycode == KEY_F3:
 		grid_overlay.visible = not grid_overlay.visible
@@ -1096,6 +1386,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _game_over:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		if full_map_overlay.visible:
 			full_map_overlay.hide()
@@ -1192,7 +1484,7 @@ func _try_handle_right_click_structure(screen_position: Vector2) -> bool:
 		if _factory_system.toggle_factory_paused(st.cell):
 			_update_hover_tooltip(0.0)
 			return true
-	elif st.structure_id == BuildSystem.StructureId.STONE_WALL:
+	elif st.structure_id == BuildSystem.StructureId.STONE_WALL or st.structure_id == BuildSystem.StructureId.SAFE_GATE:
 		if _factory_system.toggle_wall_protection(st.cell):
 			_update_hover_tooltip(0.0)
 			return true
@@ -1261,7 +1553,7 @@ func get_natural_cell(world_cell: Vector2i) -> Dictionary:
 	var local := world_cell - data.origin
 	var occupant := data.natural_at(local)
 	var result := {
-		"biome": Generator.biome_at(world_cell),
+		"biome": _generator.biome_at(world_cell),
 		"moss": data.moss_at(local),
 		"kind": &"empty",
 		"solid": false,
@@ -1351,17 +1643,26 @@ func _local_ground(world_cell: Vector2i) -> Vector2:
 	return Vector2(world_cell - _origin_chunk * Generator.SIDE) * Generator.CELL_SIZE
 
 
-func _refresh_data_window() -> void:
+## 玩家在窗口内圈走动时沿用原中心。进入外圈后移到玩家处，重新获得完整的前后余量。
+## 极大的视口可能提前看到外侧。此时也要让数据窗口覆盖画面和碰撞所需的区块。
+func _refresh_data_window(required_views: Rect2i, force_center: bool) -> bool:
+	var edge_chunks := clampi(data_recenter_edge_chunks, 1, DATA_RADIUS)
+	if (not force_center and _data_window.has_area()
+			and _data_window.grow(-edge_chunks).has_point(_player_chunk)
+			and _data_window.encloses(required_views)):
+		return false
 	var padding := Vector2i.ONE * DATA_RADIUS
-	_data_window = Rect2i(_player_chunk - padding, Vector2i.ONE * DATA_SIDE)
-	# 玩家换区块时，只回收窗口外的内存副本。磁盘上的记录保留，用来重访和恢复建设数据。
-	for coordinate in _data.keys():
-		if not _data_window.has_point(coordinate):
-			_data.erase(coordinate)
-	_data_queue = _farthest_first(_data_window, _data)
+	var next_window := Rect2i(_player_chunk - padding, Vector2i.ONE * DATA_SIDE)
+	var moved := next_window != _data_window
+	_data_window = next_window
+	_evict_out_of_window_data()
+	return moved
 
 
-func _refresh_view_window() -> void:
+## 先让数据窗口覆盖近场，随后按需排队。出生、走路、视口变化和传送共用此入口。
+func _refresh_streaming_windows(force_data_center: bool = false) -> void:
+	if _generator == null:
+		return
 	# 用视口半宽高和留边计算近场范围，让镜头边缘之外的树冠和阴影也能提前准备。
 	var chunk_extent := _projection.ground_to_view(Vector2.ONE * Generator.PIXELS)
 	var half_view := get_viewport_rect().size / camera.zoom * 0.5
@@ -1381,19 +1682,26 @@ func _refresh_view_window() -> void:
 		clampi(ceili(need.x), minimum_view_radius, DATA_RADIUS),
 		clampi(ceili(need.y), minimum_view_radius, DATA_RADIUS))
 	var window := Rect2i(_player_chunk - radius, radius * 2 + Vector2i.ONE)
-	if window == _view_window:
+	var data_window_moved := _refresh_data_window(window, force_data_center)
+	var view_window_moved := window != _view_window
+	# 远处仍在补齐时玩家也能走动。移动后优先加载新近场中的缺失数据，后续按原预算逐帧处理。
+	if data_window_moved or (view_window_moved and not _data_queue.is_empty()):
+		_data_queue = _farthest_first(_data_window, _data, window)
+	if not view_window_moved and not data_window_moved:
 		return
 	_view_window = window
 	_update_contact_bounds()
+	# 多留一圈已经实例化的区块，同时用数据窗口裁剪，保证每个保留场景仍有对应数据。
+	var retained := _view_window.grow(VIEW_RETENTION_CHUNKS).intersection(_data_window)
 	for coordinate in _active.keys():
-		if not _view_window.has_point(coordinate):
+		if not retained.has_point(coordinate):
 			_remove_view(coordinate)
 	_view_queue = _farthest_first(_view_window, _active)
 
 
-func _farthest_first(window: Rect2i, existing: Dictionary) -> Array[Vector2i]:
+func _farthest_first(window: Rect2i, existing: Dictionary, priority_window: Rect2i = Rect2i()) -> Array[Vector2i]:
 	# 只收集缺失区块后再排序，避免在 23×23 窗口上反复排序已经存在的 500 多个区块。
-	# 队列从尾部弹出，远处排在前、近处排在后，出生周围优先加载。
+	# 队列从尾部弹出。场景优先区放在后面，每组内部再按到玩家的距离从远到近排序。
 	var result: Array[Vector2i] = []
 	for y in range(window.position.y, window.end.y):
 		for x in range(window.position.x, window.end.x):
@@ -1401,6 +1709,10 @@ func _farthest_first(window: Rect2i, existing: Dictionary) -> Array[Vector2i]:
 			if not existing.has(coordinate):
 				result.append(coordinate)
 	result.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var a_near := priority_window.has_point(a)
+		var b_near := priority_window.has_point(b)
+		if a_near != b_near:
+			return b_near
 		return _ring(a - _player_chunk) > _ring(b - _player_chunk))
 	return result
 
@@ -1447,17 +1759,44 @@ func _process(delta: float) -> void:
 	_update_streaming_boundary()
 	if not _movement_ready and _spawn_area_ready():
 		_movement_ready = true
-		player.set_physics_process(true)
+		if not _player_dead and not _game_over:
+			player.set_physics_process(true)
 	_update_day_night(delta)
 	_update_atmosphere()
 	_sync_player_shadow()
 	_update_base_beam()
-	if _movement_ready:
+	if _can_player_collect_drops():
 		_drop_system.collect_near(player.position, hotbar.inventory)
 	if _power_system.is_restore_complete():
 		_power_system.advance(delta)
 		_farming_system.advance(delta)
 		_factory_system.advance(delta)
+		_factory_system.advance_turret_combat(
+			delta,
+			_enemy_system.find_nearest_enemy_for_turret,
+			_enemy_system.damage_enemy,
+			_enemy_system.add_bullet_tracer
+		)
+	if not _game_over:
+		if _respawn_invuln_timer > 0.0:
+			_respawn_invuln_timer = maxf(0.0, _respawn_invuln_timer - delta)
+		if _player_dead:
+			_respawn_timer = maxf(0.0, _respawn_timer - delta)
+			_update_respawn_overlay()
+			if _respawn_timer <= 0.0:
+				_respawn_player_at_main_base()
+		var player_vulnerable := _movement_ready and not _player_dead and _respawn_invuln_timer <= 0.0
+		_enemy_system.advance(delta, _day_night.day_count, _day_night.time_hours, _player_ground_pos(), player_vulnerable)
+	if _game_over:
+		return
+	if alert_banner != null:
+		alert_banner.advance(delta)
+	if alert_vignette != null:
+		alert_vignette.advance(delta)
+	if _combat_save_timer >= 0.0:
+		_combat_save_timer -= delta
+		if _combat_save_timer <= 0.0:
+			_save_combat_state()
 	if _power_system.pop_save_dirty() and _power_save_timer < 0.0:
 		_power_save_timer = LOGISTICS_SAVE_DEBOUNCE
 	if _power_save_timer >= 0.0:
@@ -1493,7 +1832,7 @@ func _process(delta: float) -> void:
 	_update_map_exploration()
 	_map_system.process_bake_budget(8)
 	if _map_system.pop_save_dirty() and _map_save_timer < 0.0:
-		_map_save_timer = LOGISTICS_SAVE_DEBOUNCE
+		_map_save_timer = MAP_SAVE_DEBOUNCE
 	if _map_save_timer >= 0.0:
 		_map_save_timer -= delta
 		if _map_save_timer <= 0.0:
@@ -1648,14 +1987,13 @@ func teleport_to_base(base_info: Dictionary) -> void:
 	var target_base_cell := Vector2i.ZERO if target_is_main else (base_info["cell"] as Vector2i)
 	var center_chunk := Generator.BASE_CHUNK if target_is_main else Generator.cell_to_chunk(target_base_cell)
 	if not _preload_teleport_neighborhood(center_chunk):
+		_evict_out_of_window_data()
 		return
 
 	var candidate: Variant = TerritorySystem.find_teleport_landing_cell(target_is_main, target_base_cell, _build_system.is_cell_blocked)
 	if candidate == null:
 		# 一次失败的跨地图预读不能扩大常驻窗口。已经落盘的新区块仍由原规则管理。
-		for coordinate: Vector2i in _data.keys():
-			if not _data_window.has_point(coordinate):
-				_data.erase(coordinate)
+		_evict_out_of_window_data()
 		_teleport_error = "传送取消：目标基地附近没有可用的落脚格。"
 		_refresh_full_map_status("")
 		return
@@ -1663,6 +2001,7 @@ func teleport_to_base(base_info: Dictionary) -> void:
 	var dest_chunk := Generator.cell_to_chunk(dest_cell)
 	# 落脚格可跨过基地所在的区块边缘，补齐实际落点的邻区后才卸载原位置。
 	if dest_chunk != center_chunk and not _preload_teleport_neighborhood(dest_chunk):
+		_evict_out_of_window_data()
 		return
 
 	full_map_overlay.hide()
@@ -1678,8 +2017,7 @@ func teleport_to_base(base_info: Dictionary) -> void:
 	for active_coord: Vector2i in _active.keys():
 		_remove_view(active_coord)
 
-	_refresh_data_window()
-	_refresh_view_window()
+	_refresh_streaming_windows(true)
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var c_coord := dest_chunk + Vector2i(dx, dy)
@@ -1728,11 +2066,13 @@ func _load_streaming_chunk(coordinate: Vector2i) -> bool:
 		_saved_loads += 1
 	else:
 		data = _generator.generate_chunk(coordinate)
-		if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
-			_hold_for_save_retry()
-			return false
+		if eager_save_untouched_chunks:
+			if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
+				_hold_for_save_retry()
+				return false
 		_new_chunks += 1
 	_data[coordinate] = data
+	_factory_system.invalidate_wire_paths()
 	return true
 
 
@@ -1758,17 +2098,16 @@ func _physics_process(delta: float) -> void:
 		_visuals.depth_enabled = depth_enabled
 		_projection.perspective_strength = _perspective_rate()
 		_apply_depth_mode()
-		_refresh_view_window()
+		_refresh_streaming_windows()
 	var coordinate := Generator.cell_to_chunk(world_cell_at_view(player.position))
 	if coordinate != _player_chunk:
 		_player_chunk = coordinate
 		if _ring(coordinate - _origin_chunk) >= rebase_distance_chunks:
 			_shift_origin(coordinate)
-		_refresh_data_window()
-		_refresh_view_window()
+		_refresh_streaming_windows()
 	# 物理帧里的景深切换、原点迁移和旧实例回收也会改变边界，须在下一次角色移动前更新。
 	_update_streaming_boundary()
-	if _movement_ready:
+	if _can_player_collect_drops():
 		_drop_system.collect_near(player.position, hotbar.inventory)
 	_camera_previous = _camera_current
 	var weight := 1.0 - exp(-player.camera_follow_speed * delta)
@@ -1840,8 +2179,20 @@ func _update_day_night(delta: float) -> void:
 
 func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 	var sample := _day_night.sample_lighting()
+	if _generator != null and player != null and dynamic_lighting_enabled:
+		var p_cell := world_cell_at_view(player.position)
+		var bw := _generator.biome_weights_at(p_cell)
+		var base_haze: Color = sample.get("haze_color_shader", sample["haze_color"])
+		var biome_haze := (
+			Color(0.38, 0.48, 0.52, 1.0) * bw.r
+			+ Color(0.50, 0.57, 0.48, 1.0) * bw.g
+			+ Color(0.72, 0.80, 0.88, 1.0) * bw.b
+			+ Color(0.68, 0.58, 0.44, 1.0) * bw.a
+		)
+		var day_factor := (1.0 - float(sample["night_glow"])) * 0.50
+		sample["haze_color_shader"] = base_haze.lerp(biome_haze, day_factor)
 	_current_lighting = sample
-	_visuals.apply_time_lighting(sample)
+	_visuals.apply_time_lighting(sample, force_shadow_refresh)
 	if world_modulate != null:
 		world_modulate.color = sample["ambient_light"]
 
@@ -1861,7 +2212,7 @@ func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 		_last_shadow_length = _visuals.shadow_length
 		_last_shadow_opacity = _visuals.shadow_opacity
 		for chunk_view: ChunkView in _active.values():
-			for prop: WorldVisuals.PropView in chunk_view.props.values():
+			for prop: WorldVisuals.PropView in chunk_view.solid_props:
 				_visuals.update_prop_shadow_transform(prop, _projection.y_scale)
 		_build_system.refresh_shadow_transforms()
 		if _player_shadow != null:
@@ -1927,11 +2278,13 @@ func _reposition_scene() -> void:
 	_drop_system.reposition_all()
 	_build_system.reposition_all()
 	_mining_system.reposition_all()
+	_enemy_system.reposition_all()
 	_position_base()
 	_update_contact_bounds()
 	_boundary_dirty = true
 	contacts.queue_redraw()
 	logistics_lines.queue_redraw()
+	factory_ground_wires.queue_redraw()
 	factory_lines.queue_redraw()
 	power_arcs.queue_redraw()
 	grid_overlay.queue_redraw()
@@ -1958,6 +2311,7 @@ func _refresh_perspective_bounds(padding: Vector2) -> void:
 	_drop_system.refresh_bounds()
 	_build_system.refresh_bounds()
 	_mining_system.refresh_bounds()
+	_enemy_system.refresh_bounds()
 	_set_base_visual_bounds()
 	WorldProjection.set_visual_bounds(player_sprite, Rect2(-64.0, -64.0, 128.0, 128.0), padding)
 	WorldProjection.set_visual_bounds(player.held_visual, Rect2(-64.0, -64.0, 128.0, 128.0), padding)
@@ -1992,6 +2346,10 @@ func _draw_logistics_lines() -> void:
 	_logistics_system.draw_logistics(logistics_lines)
 
 
+func _draw_factory_ground_wires() -> void:
+	_factory_system.draw_factory_ground_wires(factory_ground_wires)
+
+
 func _draw_factory_lines() -> void:
 	_factory_system.draw_factory_lines(factory_lines, _mining_system.get_factory_pad_preview())
 
@@ -2008,6 +2366,208 @@ func _draw_power_arcs() -> void:
 		var alpha := (1.0 - t) * 0.90
 		power_arcs.draw_arc(center, r1, 0.0, TAU, 24, Color(0.28, 0.95, 1.0, alpha), 2.0 * weight)
 		power_arcs.draw_arc(center, r2, 0.0, TAU, 20, Color(0.84, 0.99, 1.0, alpha), 1.4 * weight)
+
+
+func _draw_combat_effects() -> void:
+	_enemy_system.draw_combat_effects(combat_effects, _main_base_health, float(maxi(50, main_base_max_health)))
+
+
+func _on_structures_changed(coordinate: Vector2i) -> void:
+	_enemy_system.invalidate_chunk_cache(coordinate)
+	_factory_system.invalidate_wire_paths()
+
+
+func _on_enemy_alert(tier: int, message: String) -> void:
+	if alert_banner != null:
+		alert_banner.push_alert(tier, message)
+	if alert_vignette != null:
+		alert_vignette.trigger_alert(tier)
+
+
+func _on_shadow_killed() -> void:
+	_enemies_killed += 1
+	if _combat_save_timer < 0.0:
+		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
+
+
+func _on_main_base_damaged(damage_amount: float) -> void:
+	if _game_over or damage_amount <= 0.0:
+		return
+	_main_base_health = maxf(0.0, _main_base_health - damage_amount)
+	if _main_base_health <= 0.0:
+		_trigger_game_over()
+		return
+	_on_enemy_alert(3, "三级警告：主基地正在遭受暗影攻击！（耐久 %.0f/%d）" % [_main_base_health, main_base_max_health])
+	if _combat_save_timer < 0.0:
+		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
+
+
+## 暗影碰触玩家秒杀：非工具类随身物品全部掉落于死亡点，保留镐子，隐藏玩家并开启 5 秒复活倒计时。
+func _on_player_killed_by_shadow(_killer_ground: Vector2) -> void:
+	if _player_dead or _game_over or _respawn_invuln_timer > 0.0:
+		return
+	_player_dead = true
+	_respawn_timer = maxf(1.0, respawn_delay_seconds)
+	_respawn_blocked_message = ""
+	_mining_system.cancel_input()
+	_q_held = false
+	hover_tooltip.clear_hover()
+	craft_panel.hide()
+	full_map_overlay.hide()
+
+	var drop_cell := world_cell_at_view(player.position)
+	var dropped_any := false
+	_suppress_player_autosave = true
+	for i in range(hotbar.inventory.slots.size()):
+		var stack := hotbar.inventory.slots[i]
+		if stack == null or stack.item == null:
+			continue
+		if stack.item.item_id == &"pickaxe":
+			continue
+		_drop_system.spawn_drop(drop_cell, stack.item, stack.amount)
+		hotbar.inventory.slots[i] = null
+		dropped_any = true
+	_suppress_player_autosave = false
+	if dropped_any:
+		hotbar.inventory.changed.emit()
+
+	player.velocity = Vector2.ZERO
+	player.set_physics_process(false)
+	player.hide()
+	if _player_shadow != null:
+		_player_shadow.hide()
+	_update_respawn_overlay()
+	if respawn_overlay != null:
+		respawn_overlay.show()
+	_save_combat_state()
+	_on_enemy_alert(1, "一级警告：你被暗影击杀，%d 秒后在主基地复活" % roundi(respawn_delay_seconds))
+
+
+func _update_respawn_overlay() -> void:
+	if respawn_label == null:
+		return
+	if not _respawn_blocked_message.is_empty():
+		respawn_label.text = _respawn_blocked_message
+		return
+	respawn_label.text = "你被暗影吞噬了\n%.1f 秒后在主基地复活\n随身物品已掉落在死亡处（镐子已保留）" % maxf(0.0, _respawn_timer)
+
+
+func _respawn_player_at_main_base() -> void:
+	if _game_over:
+		return
+	# 先验证主基地邻域区块读盘与真实空格落点均就绪，再迁移视角与复活角色，绝不把玩家塞进墙内。
+	if not _preload_teleport_neighborhood(Generator.BASE_CHUNK):
+		_evict_out_of_window_data()
+		_defer_respawn("主基地附近区块暂不可用，正在重试复活…")
+		return
+	var candidate: Variant = TerritorySystem.find_respawn_landing_cell(_build_system.is_cell_blocked)
+	if candidate == null:
+		_evict_out_of_window_data()
+		_defer_respawn("主基地附近暂无安全空位，正等待空出落点…")
+		return
+	var dest_cell: Vector2i = candidate
+	var dest_chunk := Generator.cell_to_chunk(dest_cell)
+	if dest_chunk != Generator.BASE_CHUNK and not _preload_teleport_neighborhood(dest_chunk):
+		_evict_out_of_window_data()
+		_defer_respawn("复活落点邻近区块加载受阻，正在重试复活…")
+		return
+
+	_respawn_blocked_message = ""
+	_player_dead = false
+	_respawn_invuln_timer = maxf(0.0, respawn_invuln_seconds)
+	if respawn_overlay != null:
+		respawn_overlay.hide()
+	_origin_chunk = dest_chunk
+	_player_chunk = dest_chunk
+	_view_window = Rect2i()
+	_view_queue.clear()
+	for active_coord: Vector2i in _active.keys():
+		_remove_view(active_coord)
+	_refresh_streaming_windows(true)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var c_coord := dest_chunk + Vector2i(dx, dy)
+			if _data.has(c_coord) and not _active.has(c_coord):
+				_add_view(c_coord, _data[c_coord])
+	_view_queue = _farthest_first(_view_window, _active)
+
+	player.position = view_at_world_cell(dest_cell)
+	player.velocity = Vector2.ZERO
+	player.reset_physics_interpolation()
+	player.show()
+	if _player_shadow != null:
+		_player_shadow.show()
+	player.set_physics_process(_movement_ready)
+	_camera_current = player.position + _camera_framing
+	_camera_previous = _camera_current
+	_update_camera()
+	_reposition_scene()
+	_last_explore_rect = Rect2i()
+	_boundary_dirty = true
+	_update_streaming_boundary()
+	_teleport_fx_timer = 0.50
+	_teleport_fx_cell = dest_cell
+	power_arcs.queue_redraw()
+	_save_player_state()
+	_save_combat_state()
+
+
+func _defer_respawn(message: String) -> void:
+	_player_dead = true
+	_respawn_timer = 1.0
+	_respawn_blocked_message = message
+	_update_respawn_overlay()
+	if respawn_overlay != null and not _game_over:
+		respawn_overlay.show()
+
+
+## 回收窗口外的内存副本，之后重访仍能从存档恢复地形与建设。
+func _evict_out_of_window_data() -> void:
+	for coordinate: Vector2i in _data.keys():
+		if not _data_window.has_point(coordinate):
+			_data.erase(coordinate)
+
+
+func _trigger_game_over() -> void:
+	if _game_over:
+		return
+	_game_over = true
+	_player_dead = false
+	_mining_system.cancel_input()
+	_q_held = false
+	hover_tooltip.clear_hover()
+	craft_panel.hide()
+	full_map_overlay.hide()
+	pause_menu.close_menu()
+	if respawn_overlay != null:
+		respawn_overlay.hide()
+	if alert_banner != null:
+		alert_banner.clear_alerts()
+	if alert_vignette != null:
+		alert_vignette.clear()
+	player.velocity = Vector2.ZERO
+	player.set_physics_process(false)
+	combat_effects.queue_redraw()
+	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
+	if game_over_menu != null:
+		game_over_menu.open_game_over(world_title, _day_night.day_count, _day_night.format_clock(), _enemies_killed)
+	get_tree().paused = true
+
+
+func _on_game_over_reload_pressed() -> void:
+	_exiting_world = true
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _on_game_over_exit_pressed() -> void:
+	_exiting_world = true
+	get_tree().paused = false
+	var error := get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
+	if error != OK:
+		_exiting_world = false
+		if game_over_menu != null:
+			game_over_menu.open_game_over("无法返回开始界面（%s）" % error_string(error), _day_night.day_count, _day_night.format_clock(), _enemies_killed)
 
 
 func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
@@ -2039,7 +2599,6 @@ func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
 	for view_item: BuildSystem.StructureView in _build_system.get_chunk_structures(coordinate):
 		_mining_system.sync_structure_wear_on_load(view_item)
 	_drop_system.on_chunk_activated(coordinate, Generator.SIDE)
-	_map_system.mark_chunk_dirty(coordinate)
 	_boundary_dirty = true
 	contacts.queue_redraw()
 
@@ -2098,7 +2657,8 @@ func _add_prop(view: ChunkView, placement: Layout.Placement) -> void:
 	# 既有存档的植物可能压到新基地。只在展示和碰撞层让出保护区，原区块数据仍保留。
 	if Generator.SPAWN_CLEAR.intersects(placement.cells):
 		return
-	var prop := _visuals.create_prop(placement, objects, shadows, _perspective_rate())
+	var biome_id := _generator.biome_id_at(placement.cells.position) if _generator != null else Generator.BiomeId.FOREST
+	var prop := _visuals.create_prop(placement, objects, shadows, _perspective_rate(), biome_id)
 	view.props[placement.cells.position] = prop
 	if prop.collider != null:
 		view.solid_props.append(prop)
@@ -2143,6 +2703,7 @@ func _commit_natural_removal(prop: WorldVisuals.PropView) -> bool:
 		chunk_view.solid_props.erase(prop)
 	_visuals.remove_prop(prop, objects, shadows)
 	_build_system.on_nature_removed(prop.placement.cells)
+	_factory_system.invalidate_wire_paths()
 	var fp := prop.placement.cells
 	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
 		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
@@ -2160,8 +2721,16 @@ func _create_ground(coordinate: Vector2i, data: Generator.Chunk) -> ColorRect:
 	terrain_material.shader = CHUNK_GROUND
 	terrain_material.set_shader_parameter("dirt_texture", DIRT)
 	terrain_material.set_shader_parameter("moss_texture", MOSS)
+	terrain_material.set_shader_parameter("plains_a", _plains_ground_a)
+	terrain_material.set_shader_parameter("plains_b", _plains_ground_b)
+	terrain_material.set_shader_parameter("snow_a", _snow_ground_a)
+	terrain_material.set_shader_parameter("snow_b", _snow_ground_b)
+	terrain_material.set_shader_parameter("desert_a", _desert_ground_a)
+	terrain_material.set_shader_parameter("desert_b", _desert_ground_b)
 	var image := Image.create_from_data(Generator.MASK_SIDE, Generator.MASK_SIDE, false, Image.FORMAT_R8, data.moss)
 	terrain_material.set_shader_parameter("terrain_mask", ImageTexture.create_from_image(image))
+	var biome_image := _generator.build_biome_mask(data.origin)
+	terrain_material.set_shader_parameter("biome_mask", ImageTexture.create_from_image(biome_image))
 	terrain_material.set_shader_parameter("chunk_pixels", float(Generator.PIXELS))
 	terrain_material.set_shader_parameter("mask_inner_side", float(Generator.SIDE))
 	var origin_x := int(data.origin.x) * Generator.CELL_SIZE
@@ -2259,7 +2828,9 @@ func _set_base_visual_bounds() -> void:
 func _update_hud() -> void:
 	var perspective_label := "开" if _perspective_rate() > 0.0 else "关"
 	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
-	var text := "%s（种子 %d）   ·   F2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, perspective_label]
+	var cell := world_cell_at_view(player.position)
+	var biome_name := Generator.biome_display_name(_generator.biome_id_at(cell)) if _generator != null else "森林"
+	var text := "%s（种子 %d） · %s   ·   F2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, biome_name, perspective_label]
 	if not _storage_error.is_empty():
 		text += "\n区块存档错误。加载暂停，详见 Output。"
 	elif not _movement_ready:
@@ -2267,13 +2838,16 @@ func _update_hud() -> void:
 	elif not _data_queue.is_empty() or not _view_queue.is_empty():
 		text += "\n可移动 · 加载区块 %d/%d" % [_data.size(), DATA_COUNT]
 	if grid_overlay.visible:
-		var cell := world_cell_at_view(player.position)
-		text += "\n第 %d 天 %s（%s）   倍速 ×%.0f   日照侧 %.2f   影斜 %.2f   影长 %.2f" % [
+		var cur_night := EnemySystem.get_night_index(_day_night.day_count, _day_night.time_hours)
+		var enemy_note := "暗影 %d 只" % _enemy_system.get_enemy_count() if cur_night >= enemy_start_night else ("安全夜 %d/%d" % [cur_night, enemy_start_night - 1] if cur_night > 0 else "白天安全")
+		text += "\n第 %d 天 %s（%s）   倍速 ×%.0f   %s   主基地 %.0f/%d" % [
 			_day_night.day_count, _day_night.format_clock(), _day_night.get_phase_label(),
-			_day_night.time_scale, _visuals.sun_side, _visuals.shadow_slant, _visuals.shadow_length]
-		text += "\n格 %s   区块 %s   数据 %d/%d   场景 %d" % [
-			cell, _player_chunk, _data.size(), DATA_COUNT, _active.size()]
+			_day_night.time_scale, enemy_note, _main_base_health, main_base_max_health]
+		text += "\n生态 %s   格 %s   区块 %s   数据 %d/%d   场景 %d" % [
+			biome_name, cell, _player_chunk, _data.size(), DATA_COUNT, _active.size()]
 		text += "   显示原点 %s" % _origin_chunk
+		if _data_window.has_area():
+			text += "   数据窗口中心 %s" % (_data_window.position + Vector2i.ONE * DATA_RADIUS)
 		text += "\n读档 %d   新建 %d   补石 %d" % [_saved_loads, _new_chunks, _retrofitted_chunks]
 		if interaction_cursor.visible:
 			var target_cell := world_cell_at_screen(get_viewport().get_mouse_position())
@@ -2302,6 +2876,13 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 	var visual_pos := get_canvas_transform().affine_inverse() * screen_position
 	var unproj := _projection.unproject_drawn(visual_pos)
 	var world_ground := _local_origin_pixels() + _projection.view_to_ground(unproj)
+	var enemy_info := _enemy_system.find_enemy_near_ground(world_ground, 24.0)
+	if not enemy_info.is_empty():
+		return {
+			"key": "enemy:%d" % int(enemy_info["id"]),
+			"title": "暗影",
+			"body": "血量：%.0f / %.0f\n破坏沿途装置与石墙 · 吞噬周围掉落物 · 触碰秒杀玩家" % [float(enemy_info["hp"]), float(enemy_info["max_hp"])],
+		}
 	var drop_info := _drop_system.find_drop_near_ground(world_ground, 18.0)
 	if not drop_info.is_empty():
 		return {
@@ -2322,7 +2903,8 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 			return {
 				"key": "main_base",
 				"title": "主基地信标",
-				"body": "共享仓库：%d/%d 格 · 领地：%d×%d 区块\n8 格内右键打开工坊与仓库（下方含 2×2 石砖底板）" % [
+				"body": "耐久：%.0f / %d · 共享仓库：%d/%d 格 · 领地：%d×%d 区块\n8 格内右键打开工坊与仓库（归零则游戏结束）" % [
+					_main_base_health, maxi(50, main_base_max_health),
 					used, cap, _territory_system.territory_chunks_side, _territory_system.territory_chunks_side
 				],
 			}
@@ -2362,31 +2944,26 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 
 	var prop: WorldVisuals.PropView = _active_prop_at(cell)
 	if prop != null:
-		var p_prof := _mining_system.get_prop_profile(prop.placement.kind)
+		var p_prof := _mining_system.get_prop_profile(prop.placement.kind, prop.biome_id)
 		var p_max := int(p_prof["max_health"])
 		var p_hp := _mining_system.get_prop_health(prop.placement.cells.position, p_max)
-		var p_name := "自然植物"
+		var p_name := _biome_prop_title(prop.placement.kind, prop.placement.variant, prop.biome_id)
 		var p_drop := ""
 		match prop.placement.kind:
 			Layout.Kind.SMALL_TREE:
-				p_name = "小树"
 				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.small_tree_wood
 			Layout.Kind.LARGE_TREE:
-				p_name = "大树"
 				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.large_tree_wood
 			Layout.Kind.SMALL_ROCK:
-				p_name = "小石头"
 				p_drop = "掉落 %d 石头" % _mining_system.small_rock_stone
 			Layout.Kind.LARGE_ROCK:
-				p_name = "大石头"
 				p_drop = "掉落 %d 石头" % _mining_system.large_rock_stone
 			Layout.Kind.GRASS:
-				p_name = "丛林草丛"
 				p_drop = "左键一键清除，无碰撞"
 		return {
 			"key": "prop:%d:%d:%d" % [prop.placement.cells.position.x, prop.placement.cells.position.y, prop.placement.kind],
 			"title": p_name,
-			"body": "血量：%.0f / %d\n%s" % [p_hp, p_max, p_drop],
+			"body": "生态：%s · 血量：%.0f / %d\n%s" % [Generator.biome_display_name(prop.biome_id), p_hp, p_max, p_drop],
 		}
 
 	var deposit := _build_system.get_deposit_view(cell)
@@ -2415,6 +2992,48 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		}
 
 	return {}
+
+
+static func _biome_prop_title(kind: Layout.Kind, variant: int, biome_id: int) -> String:
+	match kind:
+		Layout.Kind.SMALL_TREE, Layout.Kind.LARGE_TREE:
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return "白桦树" if (variant & 1) == 1 else "草原橡树"
+				Generator.BiomeId.SNOW:
+					return "寒松" if (variant & 1) == 1 else "覆雪云杉"
+				_:
+					return "大树" if kind == Layout.Kind.LARGE_TREE else "小树"
+		Layout.Kind.SMALL_ROCK:
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return "草原石块"
+				Generator.BiomeId.SNOW:
+					return "冻岩碎石"
+				Generator.BiomeId.DESERT:
+					return "风化砂岩"
+				_:
+					return "小石头"
+		Layout.Kind.LARGE_ROCK:
+			match biome_id:
+				Generator.BiomeId.SNOW:
+					return "雪地花岗岩"
+				Generator.BiomeId.DESERT:
+					return "巨型砂岩露头" if (variant & 1) == 0 else "层状砂岩块"
+				_:
+					return "大石头"
+		_:
+			match biome_id:
+				Generator.BiomeId.PLAINS:
+					return "草原野花草甸"
+				Generator.BiomeId.SNOW:
+					return "寒地苔草" if (variant & 1) == 0 else "霜雪矮灌"
+				Generator.BiomeId.DESERT:
+					if (variant & 3) == 3:
+						return "干枯漂木"
+					return "荒漠灌木" if (variant & 3) == 2 else "荒漠旱草"
+				_:
+					return "丛林草丛"
 
 
 func _draw_grid() -> void:

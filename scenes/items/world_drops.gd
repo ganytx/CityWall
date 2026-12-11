@@ -357,12 +357,45 @@ func take_one_in_rect(
 	return null
 
 
+## 吞噬并清除指定世界地面坐标半径内的全部地面掉落物（供暗影敌人清理周围掉落物使用，忽略正在被基地吸收的物品）。
+func clear_drops_near_ground(world_ground: Vector2, radius_px: float) -> int:
+	if radius_px <= 0.0 or _entities.is_empty():
+		return 0
+	var radius_sq := radius_px * radius_px
+	var min_cell := _ground_to_cell(world_ground - Vector2.ONE * radius_px) - Vector2i.ONE
+	var max_cell := _ground_to_cell(world_ground + Vector2.ONE * radius_px) + Vector2i.ONE
+	var scan_area := Rect2i(min_cell, max_cell - min_cell + Vector2i.ONE)
+	var candidate_ids := _collect_candidate_ids_in_rect(scan_area)
+	var cleared := 0
+	for entity_id in candidate_ids:
+		var entity := get_entity(entity_id)
+		if entity == null or entity.absorbing_to_base:
+			continue
+		if get_entity_ground_pos(entity).distance_squared_to(world_ground) <= radius_sq:
+			_remove_entity(entity.id)
+			cleared += 1
+	return cleared
+
+
 func _ground_to_cell(ground_pos: Vector2) -> Vector2i:
 	return Vector2i(floori(ground_pos.x / CELL_SIZE), floori(ground_pos.y / CELL_SIZE))
 
 
 func _collect_candidate_ids_in_rect(scan_area: Rect2i) -> Array[int]:
 	var candidate_ids: Array[int] = []
+	if _cell_buckets.is_empty() or not scan_area.has_area():
+		return candidate_ids
+	# 局部小矩形（暗影 5×5 吞噬、运输 3×3、基地 7×7）直接按格号查字典 O(面积)，避免扫遍全世界桶。
+	if scan_area.get_area() <= _cell_buckets.size():
+		for y in range(scan_area.position.y, scan_area.end.y):
+			for x in range(scan_area.position.x, scan_area.end.x):
+				var bucket: Variant = _cell_buckets.get(Vector2i(x, y))
+				if bucket == null:
+					continue
+				for entity_id: int in (bucket as Array):
+					candidate_ids.append(entity_id)
+		candidate_ids.sort()
+		return candidate_ids
 	for bucket_cell: Vector2i in _cell_buckets:
 		if not scan_area.has_point(bucket_cell):
 			continue

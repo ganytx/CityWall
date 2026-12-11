@@ -10,6 +10,7 @@ const LogisticsSystem = preload("res://scenes/chunk_world/logistics_system.gd")
 const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const FarmingSystem = preload("res://scenes/chunk_world/farming_system.gd")
 const FactorySystem = preload("res://scenes/chunk_world/factory_system.gd")
+const StructureCatalog = preload("res://scenes/chunk_world/structure_catalog.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
@@ -37,19 +38,20 @@ var small_tree_health: int = 20
 var large_tree_health: int = 50
 var small_rock_health: int = 15
 var large_rock_health: int = 40
-var stone_wall_health: int = 25
+var stone_wall_health: int = 80
 var floor_health: int = 10
-var extractor_health: int = 20
-var generator_health: int = 30
-var tesla_coil_health: int = 20
-var transporter_health: int = 15
-var relay_health: int = 20
+var extractor_health: int = 12
+var generator_health: int = 15
+var tesla_coil_health: int = 10
+var transporter_health: int = 8
+var relay_health: int = 10
 var sapling_health: int = 5
-var tree_farm_health: int = 25
-var sub_base_health: int = 40
-var bullet_factory_health: int = 35
-var brick_factory_health: int = 35
-var machine_gun_health: int = 35
+var tree_farm_health: int = 15
+var sub_base_health: int = 160
+var bullet_factory_health: int = 18
+var brick_factory_health: int = 18
+var machine_gun_health: int = 25
+var watchtower_health: int = 25
 var copper_mine_health: int = 20
 var small_tree_wood: int = 5
 var large_tree_wood: int = 15
@@ -153,14 +155,14 @@ func configure(
 	_player.use_impact.connect(_on_use_impact)
 
 
-func get_prop_profile(kind: Layout.Kind) -> Dictionary:
+func get_prop_profile(kind: Layout.Kind, biome_id: int = 0) -> Dictionary:
 	match kind:
 		Layout.Kind.SMALL_TREE:
 			return {
 				"max_health": small_tree_health,
 				"drop_item": WOOD,
 				"drop_amount": small_tree_wood,
-				"tint": Color(0.69, 0.49, 0.29),
+				"tint": Color(0.75, 0.68, 0.58) if biome_id == Generator.BiomeId.PLAINS else Color(0.69, 0.49, 0.29),
 				"regen_rate": tree_regeneration_rate,
 			}
 		Layout.Kind.LARGE_TREE:
@@ -168,31 +170,34 @@ func get_prop_profile(kind: Layout.Kind) -> Dictionary:
 				"max_health": large_tree_health,
 				"drop_item": WOOD,
 				"drop_amount": large_tree_wood,
-				"tint": Color(0.69, 0.49, 0.29),
+				"tint": Color(0.75, 0.68, 0.58) if biome_id == Generator.BiomeId.PLAINS else Color(0.69, 0.49, 0.29),
 				"regen_rate": tree_regeneration_rate,
 			}
 		Layout.Kind.SMALL_ROCK:
+			var s_tint := Color(0.68, 0.53, 0.38) if biome_id == Generator.BiomeId.DESERT else (Color(0.66, 0.70, 0.74) if biome_id == Generator.BiomeId.SNOW else Color(0.54, 0.57, 0.60))
 			return {
 				"max_health": small_rock_health,
 				"drop_item": STONE,
 				"drop_amount": small_rock_stone,
-				"tint": Color(0.54, 0.57, 0.60),
+				"tint": s_tint,
 				"regen_rate": 0.0,
 			}
 		Layout.Kind.LARGE_ROCK:
+			var l_tint := Color(0.68, 0.53, 0.38) if biome_id == Generator.BiomeId.DESERT else (Color(0.66, 0.70, 0.74) if biome_id == Generator.BiomeId.SNOW else Color(0.54, 0.57, 0.60))
 			return {
 				"max_health": large_rock_health,
 				"drop_item": STONE,
 				"drop_amount": large_rock_stone,
-				"tint": Color(0.54, 0.57, 0.60),
+				"tint": l_tint,
 				"regen_rate": 0.0,
 			}
 		_:
+			var g_tint := Color(0.68, 0.56, 0.34) if biome_id == Generator.BiomeId.DESERT else (Color(0.66, 0.75, 0.78) if biome_id == Generator.BiomeId.SNOW else Color(0.55, 0.68, 0.31))
 			return {
 				"max_health": grass_health,
 				"drop_item": null,
 				"drop_amount": 0,
-				"tint": Color(0.55, 0.68, 0.31),
+				"tint": g_tint,
 				"regen_rate": 0.0,
 			}
 
@@ -223,6 +228,10 @@ func get_structure_profile(structure_id: int) -> Dictionary:
 			return {"max_health": brick_factory_health, "tint": Color(0.74, 0.42, 0.34)}
 		BuildSystem.StructureId.MACHINE_GUN:
 			return {"max_health": machine_gun_health, "tint": Color(0.46, 0.64, 0.82)}
+		BuildSystem.StructureId.WATCHTOWER:
+			return {"max_health": watchtower_health, "tint": Color(0.92, 0.78, 0.36)}
+		BuildSystem.StructureId.SAFE_GATE:
+			return {"max_health": stone_wall_health, "tint": Color(0.36, 0.72, 0.78)}
 		_:
 			return {"max_health": stone_wall_health, "tint": Color(0.54, 0.57, 0.60)}
 
@@ -237,6 +246,10 @@ func cancel_input() -> void:
 	_mining_held = false
 	_hit_pending = false
 	_swing_target_kind = TargetKind.NONE
+
+
+func _is_player_running() -> bool:
+	return _player != null and _player.is_moving()
 
 
 func handle_left_pressed(screen_position: Vector2) -> void:
@@ -300,6 +313,48 @@ func repair_wall(cell: Vector2i, heal_amount: float) -> bool:
 	return true
 
 
+## 暗影对玩家设施或城墙造成伤害（离屏/近场均可持久化扣血，不伤害树木植被，摧毁后不掉落物品）。
+func apply_enemy_structure_damage(hit_cell: Vector2i, amount: float) -> Dictionary:
+	if amount <= 0.0 or _build_system == null:
+		return {"hit": false}
+	var info := _build_system.get_existing_structure_info(hit_cell)
+	if info.is_empty():
+		return {"hit": false}
+	var sid: int = int(info["structure_id"])
+	if sid == BuildSystem.StructureId.NONE or sid == BuildSystem.StructureId.SAPLING or sid == BuildSystem.StructureId.GROWN_TREE:
+		return {"hit": false}
+	var root: Vector2i = info["root"]
+	var profile := get_structure_profile(sid)
+	var max_hp: int = maxi(1, int(profile["max_health"]))
+	var tint: Color = profile["tint"]
+	var damage: DamageState = _damage_states.get(root)
+	if damage != null and (damage.target_kind != TargetKind.STRUCTURE or damage.target_id != sid):
+		_forget_damage(root)
+		damage = null
+	var cur_hp := damage.get_health() if damage != null else float(max_hp)
+	var is_active := bool(_is_cell_active_fn.call(root))
+	var footprint_size := BuildSystem.structure_footprint_size(sid)
+	var placement := Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(root, footprint_size), 0)
+	if cur_hp <= amount:
+		if not _build_system.remove_structure(root, false):
+			return {"hit": false}
+		_forget_damage(root)
+		if is_active:
+			_emit_mining_particles(placement, hit_cell, tint, true)
+		return {"hit": true, "destroyed": true, "root": root, "structure_id": sid}
+	if damage == null:
+		damage = DamageState.new(placement, TargetKind.STRUCTURE, sid, max_hp, tree_regeneration_delay, 0.0)
+		_damage_states[root] = damage
+	damage.apply_hit(amount, hit_cell)
+	if is_active:
+		_update_health_bar(root, damage)
+		var st_view := _build_system.get_root_structure_view(root)
+		if st_view != null and st_view.sprite != null:
+			_apply_mining_wear(st_view.sprite, damage)
+		_emit_mining_particles(placement, hit_cell, tint, false)
+	return {"hit": true, "destroyed": false, "root": root, "structure_id": sid}
+
+
 func advance(delta: float) -> void:
 	for i in range(_mining_particles.size() - 1, -1, -1):
 		if _mining_particles[i].advance(delta):
@@ -313,6 +368,12 @@ func advance(delta: float) -> void:
 			_forget_damage(root)
 
 	_mining_held = _mining_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var running := _is_player_running()
+	if running and _hit_pending:
+		# 跑动中立刻打断尚未命中的挥镐动作并切回移动动画。
+		_hit_pending = false
+		_swing_target_kind = TargetKind.NONE
+		_player.cancel_use()
 	var viewport: Viewport = _viewport_fn.call()
 	var mouse := viewport.get_mouse_position()
 	var ready: bool = _is_ready_fn.call()
@@ -337,8 +398,10 @@ func advance(delta: float) -> void:
 			if _mining_held and can_place:
 				_try_place_at(cell, item)
 	else:
-		_draw_cursor_color(cell, Color(1, 1, 1, 0.94) if within_range else Color(0.68, 0.72, 0.75, 0.38))
-		if _mining_held and within_range:
+		var holding_pickaxe := item != null and item.item_id == PICKAXE.item_id
+		var can_mine_now := within_range and (not holding_pickaxe or not running)
+		_draw_cursor_color(cell, Color(1, 1, 1, 0.94) if can_mine_now else Color(0.68, 0.72, 0.75, 0.38))
+		if _mining_held and can_mine_now:
 			_try_start_swing(cell)
 
 
@@ -376,14 +439,14 @@ func _get_target_health(root: Vector2i, kind: TargetKind, default_max: int) -> f
 
 func _is_damaged_wall(damage: DamageState) -> bool:
 	return (damage != null and damage.target_kind == TargetKind.STRUCTURE
-		and damage.target_id == BuildSystem.StructureId.STONE_WALL
+		and StructureCatalog.is_wall_like(damage.target_id)
 		and damage.get_health() < float(damage.max_health))
 
 
 func format_target_debug(target_cell: Vector2i) -> String:
 	var prop: WorldVisuals.PropView = _active_prop_at_fn.call(target_cell)
 	if prop != null:
-		var profile := get_prop_profile(prop.placement.kind)
+		var profile := get_prop_profile(prop.placement.kind, prop.biome_id)
 		var maximum: int = profile["max_health"]
 		var health := get_prop_health(prop.placement.cells.position, maximum)
 		return "\n目标格 %s   血量 %.1f/%d" % [target_cell, health, maximum]
@@ -536,7 +599,7 @@ func _resolve_mine_target(cell: Vector2i) -> Dictionary:
 
 func _try_start_swing(cell: Vector2i) -> void:
 	var item := _hotbar.get_selected_item()
-	if not _is_ready_fn.call() or item == null or item.item_id != PICKAXE.item_id or not can_reach_cell(cell):
+	if not _is_ready_fn.call() or _is_player_running() or item == null or item.item_id != PICKAXE.item_id or not can_reach_cell(cell):
 		return
 	var target := _resolve_mine_target(cell)
 	var target_kind: TargetKind = target["kind"]
@@ -557,7 +620,7 @@ func _on_use_impact() -> void:
 	_hit_pending = false
 	var target_kind := _swing_target_kind
 	_swing_target_kind = TargetKind.NONE
-	if not _is_ready_fn.call() or not can_reach_cell(_swing_cell):
+	if not _is_ready_fn.call() or _is_player_running() or not can_reach_cell(_swing_cell):
 		return
 
 	if target_kind == TargetKind.NATURE:
@@ -565,7 +628,7 @@ func _on_use_impact() -> void:
 		if prop == null or prop.placement.cells.position != _swing_root:
 			return
 		var placement := prop.placement
-		var profile := get_prop_profile(placement.kind)
+		var profile := get_prop_profile(placement.kind, prop.biome_id)
 		_apply_mine_damage(
 			placement,
 			prop.sprite,

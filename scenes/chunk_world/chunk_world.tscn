@@ -9,6 +9,9 @@
 [ext_resource type="Script" path="res://scenes/chunk_world/world_map_ui.gd" id="7_map_ui"]
 [ext_resource type="Script" path="res://scenes/chunk_world/time_hud_badge.gd" id="8_time_badge"]
 [ext_resource type="Script" path="res://scenes/chunk_world/pause_menu.gd" id="9_pause_menu"]
+[ext_resource type="Script" path="res://scenes/chunk_world/alert_banner.gd" id="10_alert_banner"]
+[ext_resource type="Script" path="res://scenes/chunk_world/game_over_menu.gd" id="11_game_over"]
+[ext_resource type="Script" path="res://scenes/chunk_world/alert_vignette.gd" id="12_alert_vignette"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_beam"]
 shader = ExtResource("5_beam")
@@ -112,6 +115,9 @@ z_index = -2
 [node name="ContactShadows" type="Node2D" parent="." unique_id=568331127]
 z_index = -1
 
+[node name="FactoryGroundWires" type="Node2D" parent="."]
+z_index = -1
+
 [node name="StreamingBoundary" type="StaticBody2D" parent="." unique_id=268665477]
 collision_mask = 0
 
@@ -144,6 +150,9 @@ z_index = 1
 [node name="PowerArcs" type="Node2D" parent="."]
 z_index = 2
 
+[node name="CombatEffects" type="Node2D" parent="."]
+z_index = 2
+
 [node name="GridOverlay" type="Node2D" parent="." unique_id=417081952]
 visible = false
 z_index = 3
@@ -171,6 +180,52 @@ visible = false
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_tooltip")
 script = ExtResource("6_tooltip")
+
+[node name="AlertVignette" type="Control" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("12_alert_vignette")
+
+[node name="AlertBanner" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -168.0
+offset_top = 8.0
+offset_right = 168.0
+offset_bottom = 32.0
+grow_horizontal = 2
+mouse_filter = 2
+script = ExtResource("10_alert_banner")
+
+[node name="RespawnOverlay" type="CenterContainer" parent="HUD"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Card" type="PanelContainer" parent="HUD/RespawnOverlay"]
+custom_minimum_size = Vector2(268, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="InfoLabel" type="Label" parent="HUD/RespawnOverlay/Card"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1.0, 0.72, 0.62, 1)
+theme_override_font_sizes/font_size = 13
+text = "你被暗影吞噬了"
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="MinimapPanel" type="PanelContainer" parent="HUD"]
 anchors_preset = 1
@@ -262,7 +317,7 @@ is_full_map = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.76, 0.82, 0.80, 1)
 theme_override_font_sizes/font_size = 10
-text = "◆青色: 主/分基地(可传送) · 金点: 玩家 · 橙/亮青: 铜/水晶 · 电青线: 电路 · 浅金/红渐层线: 物流"
+text = "◆青:基地(可传送) · 金点:玩家 · 电青/红渐层:电网/物流 · 金框:哨塔监控 · !:受击城墙"
 
 [node name="PauseLayer" type="CanvasLayer" parent="."]
 process_mode = 3
@@ -361,4 +416,83 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.70, 0.68, 1)
 theme_override_font_sizes/font_size = 9
 text = "退出将自动保存并返回开始界面 · ESC 继续"
+horizontal_alignment = 1
+
+[node name="GameOverOverlay" type="Control" parent="PauseLayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("11_game_over")
+
+[node name="Backdrop" type="ColorRect" parent="PauseLayer/GameOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.02, 0.03, 0.72)
+
+[node name="Center" type="CenterContainer" parent="PauseLayer/GameOverOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="PauseLayer/GameOverOverlay/Center"]
+custom_minimum_size = Vector2(268, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="PauseLayer/GameOverOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1.0, 0.42, 0.42, 1)
+theme_override_font_sizes/font_size = 16
+text = "主基地已被摧毁 · 游戏结束"
+horizontal_alignment = 1
+
+[node name="StatsLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.84, 0.80, 1)
+theme_override_font_sizes/font_size = 10
+text = "统计"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ReloadBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "重新载入上次存档"
+
+[node name="ExitBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "返回主菜单"
+
+[node name="HintLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.64, 0.64, 1)
+theme_override_font_sizes/font_size = 9
+text = "主基地归零不会覆写上次存档，可安全重读重试"
 horizontal_alignment = 1

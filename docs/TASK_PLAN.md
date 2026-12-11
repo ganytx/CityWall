@@ -1,5 +1,102 @@
 # 任务计划
 
+## T-MINING-01：跑动中禁止挖掘、收窄挥镐角度与略放大镐子
+
+2026-12-11，**待用户验收**。完成以下三项调整：
+1. **跑动中不得挖掘（[player_controller.gd](file:///e:/city-wall/scenes/player/player_controller.gd)、[mining_system.gd](file:///e:/city-wall/scenes/chunk_world/mining_system.gd)）**：
+   - `PlayerController` 新增 `is_moving()`（`_moving or not velocity.is_zero_approx()`）与 `cancel_use()`；
+   - `MiningSystem` 新增 `_is_player_running()` 并在 `_try_start_swing()`、`_on_use_impact()` 及 `advance()` 中拦截并即时打断跑动中的挥镐与伤害结算（持镐跑动时光标框同步暗化提示，停下若仍按住左键可自动起手继续；放置建筑/地板与按 `Q` 丢物不受影响）。
+2. **减少镐子挥动角度（[player_controller.gd](file:///e:/city-wall/scenes/player/player_controller.gd#L24)）**：
+   - `USE_ANGLES` 从 `[-8.0, 55.0, -65.0, -8.0]`（120° 大摆幅）收敛为 `[-6.0, 28.0, -34.0, -6.0]`（62° 紧凑挥砍弧度）。
+3. **略放大手持镐子（[player_controller.gd](file:///e:/city-wall/scenes/player/player_controller.gd#L34)）**：
+   - `held_tool_size` 从 `20.0` 上调至 `24.0` px（默认物品仍为 `15.0` px）。见 D-48。
+
+## T-BIOME-02：沙漠同向无缝地表、铜矿碰撞箱、石头根部影子与移动卡顿优化
+
+2026-12-11，**待用户验收**。根据用户反馈完成四项问题定位与修复：
+1. **沙漠砂岩展示不足与条纹方向翻转修复（`ground_sand.png`、`ground_sandstone.png`、[chunk_ground.gdshader](file:///e:/city-wall/scenes/chunk_world/chunk_ground.gdshader)）**：
+   - 从原版沙漠素材通过最小误差动态规划切缝还原四边无缝、同向浮沙 [ground_sand.png](file:///e:/city-wall/assets/world/biomes/desert/ground_sand.png) 与有机碎裂砂岩 [ground_sandstone.png](file:///e:/city-wall/assets/world/biomes/desert/ground_sandstone.png)（`152×76`）；
+   - 将 `chunk_ground.gdshader` 中的 `desert_a`/`desert_b` 改为 `repeat_enable` + 非镜像 `fract()` 循环 UV 保证风蚀沙纹方向全图一致，并将沙漠混合阈值定为 `edge_desert = smoothstep(0.45, 0.56, ...)`（对应 `terrain_mask` 20% 分位，精确呈现约 `20%` 裂纹砂岩 + `80%` 浮沙）。
+2. **铜矿脉物理碰撞箱与避障（[build_system.gd](file:///e:/city-wall/scenes/chunk_world/build_system.gd)）**：
+   - 为 `COPPER_ORE` 实例创建 `1×1` `StaticBody2D` + `RectangleShape2D`（`collision_layer = 1`，保留 `sprite.z_index = -1` 防覆盖开采器时 Z 冲突），蓝水晶保持无碰撞；同步纳入 `is_cell_blocked()` 与 `is_cell_blocked_cached()`，防止传送/复活落入铜矿且让地面蓝线自动绕行铜矿，不影响在铜矿上放置初级开采器。
+3. **石头斜影与接触阴影浮空修复（[world_visuals.gd](file:///e:/city-wall/scenes/chunk_world/world_visuals.gd)）**：
+   - 针对底边呈孤/菱形的天然岩石立绘（`SMALL_ROCK` / `LARGE_ROCK`），在 `update_prop_shadow_transform()` 将斜影根点抬入岩石底座 `height * 0.24 * scale.y`，在 `draw_contacts()` 将接触阴影圆心抬入 `height * 0.16 * scale.y`，使影子紧密衔接于石块底部边缘而不漂浮。
+4. **移动期间歇卡顿优化（[world_map_system.gd](file:///e:/city-wall/scenes/chunk_world/world_map_system.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)、[chunk_save.gd](file:///e:/city-wall/scenes/chunk_world/chunk_save.gd)、[world_visuals.gd](file:///e:/city-wall/scenes/chunk_world/world_visuals.gd)）**：
+   - `WorldMapSystem.reveal_cell_rect()` 改为仅对本帧新点亮格做增量像素烘焙（已有缩略图区块不再全块重算 256 格）；移除 `_add_view()` 冗余 `mark_chunk_dirty()`；
+   - `ChunkWorld` 新增 `MAP_SAVE_DEBOUNCE = 6.0` 降低 `map.save` 频繁写盘与 SHA-256 刷盘卡顿，新增 `eager_save_untouched_chunks = false`（配合 `ChunkSave.commit_build_transaction()` 首次建造自动补写初始基线，纯天然未修改区块不再阻塞移动流送同步写盘，一切破坏/建造仍立即走原子事务写盘），并将默认 `view_chunks_per_frame` 调为 `1`、`rebase_distance_chunks` 调为 `16`；
+   - `ChunkWorld._apply_day_night_lighting()` 阴影遍历收窄至 `solid_props`（跳过草丛），`WorldVisuals.apply_time_lighting()` 增加变化阈值缓存跳过静止/微变帧全材质冗余 uniform 上传。见 D-47。
+
+## T-BIOME-01：四生态（森林 / 平原 / 雪地 / 沙漠）主世界正式接入
+
+2026-12-11，**待用户验收**。将已在 `T-BIOME-PREVIEW-01` 完成美术素材与样板验证的四套生态（森林、平原、雪地、沙漠）正式接入无限区块主世界：
+1. **无状态确定性四生态与平滑区边界（[chunk_generator.gd](file:///e:/city-wall/scenes/chunk_world/chunk_generator.gd)）**：
+   - 新增 `BiomeId`（`FOREST=0 / PLAINS=1 / SNOW=2 / DESERT=3`）、平滑域扭曲 + Jittered Voronoi 生态算法（默认 `biome_cell_side = 46` 格，平均约 `8.3` 区块/片，`biome_blend_cells = 5.5` 格过渡）；固定 `(0,0)` 出生格区为森林（完整保留 `SPAWN_BLUE_CRYSTAL` 与 `SPAWN_COPPER_CELLS` 保底），四个正交近邻种子洗牌分配 `平原/雪地/沙漠/平原` 保证任何种子出生 `2～3` 区块内可达全部 4 种生态；新增 `18×18` 含 1 格边界余量的 `build_biome_mask()`，且保持二进制区块存档格式与旧档零破坏兼容。
+   - 按生态差分化生成规则：**森林**大量树 (`0.68`)/中等石头 (`0.36`)/极少野生铜矿 (`0.03`) 与蓝水晶 (`0.04`)；**平原**少量橡木/白桦 (`0.14`)/少量石块 (`0.16`)/极少双矿 (`0.04`/`0.06`)；**雪地**中少量覆雪云杉/寒松 (`0.30`)/雪岩 (`0.28`)/零铜矿/蓝水晶主产区 (`0.58`)；**沙漠**严格零树木零仙人掌 (`0.0`)/砂岩露头 (`0.32`)/枯枝灌/旱草/漂木/铜矿主产区 (`0.34`)/零蓝水晶。
+2. **四生态无缝地表混合与自然立绘切换（[chunk_ground.gdshader](file:///e:/city-wall/scenes/chunk_world/chunk_ground.gdshader)、[world_visuals.gd](file:///e:/city-wall/scenes/chunk_world/world_visuals.gd)）**：
+   - `chunk_ground.gdshader` 扩充至 `13` 张采样（安全低于 16 上限），读取 `18×18` `biome_mask` 与 `terrain_mask` 叠加防跨生态串色边界 `2×2` 像素抖动，并保留木/石地板、`NORMAL_MAP` 与 2D 分档光照 `light()`。
+   - `WorldVisuals` 经 `ItemDefinition.load_texture_from_res()` 安全加载全部 `18` 张新自然立绘（支持未生成 `.import` 直接运行），按 `(biome_id, kind, variant)` 选图与缩放对齐，并更新 `tree_art_extent()` 树冠预载边界。
+3. **主世界、大小地图与挖掘联动（[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)、[world_map_system.gd](file:///e:/city-wall/scenes/chunk_world/world_map_system.gd)、[mining_system.gd](file:///e:/city-wall/scenes/chunk_world/mining_system.gd)）**：
+   - `ChunkWorld` 新增 `@export_group("Biomes")` 参数组、绑定地表贴图与每区块 `biome_mask`、白天按脚下生态权重柔调远景雾色、顶部 HUD/F3 显示当前生态与分生态悬停名称；`WorldMapSystem` 烘焙小地图与大地图（`M`）呈现四生态特征地貌颜色与悬停信息；`MiningSystem` 按生态匹配岩石/树木/灌草碎屑色调。见 D-46。
+
+## T-GATE-UI-01：安全城门建筑与基地工坊分类排序 UI
+
+2026-12-11，**待用户验收**。完成以下两项：
+1. **新增「安全城门」(`safe_gate`, `StructureCatalog.Id.SAFE_GATE = 15`)**：
+   - 采用用户图一贴图无损提取 `32×50` RGBA 建筑立绘（保留青蓝力场半透明通道）与 `16×16` 物品图标，接入 [safe_gate.tres](file:///e:/city-wall/assets/items/safe_gate.tres)、[item_registry.gd](file:///e:/city-wall/scenes/items/item_registry.gd) 与 [base_craft_panel.gd](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.gd)（配方：`12` 石头 + `3` 木头）。
+   - **放置与通行/防御逻辑**：`BuildSystem` 取消其物理碰撞体并开放与角色同格放置，新增 `_has_opposing_walls_for_gate()` 限定仅左右或上下均为石墙时可放置于两者之间；经 `StructureCatalog.is_wall_like()` 复用 `stone_wall_health (80)`、砖厂绿粒保护与自动回血、右键切换保护、暗影阻挡强攻及哨塔告警/大地图 `!` 标注。
+2. **改善制作 UI（[base_craft_panel.tscn](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.tscn)、[base_craft_panel.gd](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.gd)）**：
+   - 「工坊合成」首页重构为 5 个分类模块卡片（`基础建设 / 电力能源 / 采矿物流 / 工业农业 / 防御领地`），点击进入模块详情后展示双栏合成与顶部模块快切栏，并按 **「是否可制作（可制优先）→ 配方需要物品总数量升序 → 原料种类数 → 原始顺序」** 自动动态排序。见 D-45。
+
+## T-BIOME-PREVIEW-01：多生态美术素材制作与独立展示样板（待确认参数后接入主世界）
+
+2026-12-11，**待用户验收与参数定案**。完成以下四项（暂未改动 `chunk_world` 与主世界生成器）：
+1. **低像素写实四生态扩展素材（`assets/world/biomes/`）**：按「较低像素、偏现实低饱和画风」生成并切出 `plains/`（草甸/土径、橡树/白桦、野草/矮灌/原石）、`snow/`（风雪/冻土、覆雪云杉/寒松、花岗岩/寒灌/冻草）与 `desert/`（沙地/裂纹砂岩、层状砂岩露头/大石/小石、枯枝灌/旱草/漂木；按用户要求**不含仙人掌**）共 `6` 组地表图块（`152×76`）与 `18` 个植被岩石贴图，编写 [SOURCE.md](../assets/world/biomes/SOURCE.md)。
+2. **四生态风格合集图（`docs/previews/biomes_showcase.png`）**：离线按游戏同款 `0.6875` 地面纵深与投影比例合成森林/平原/雪地/沙漠四象限对比图，展示角色比例、树石疏密与裸露铜矿/蓝水晶分布。
+3. **可运行生态展示场景（`scenes/biome_preview/biome_preview.tscn`）**：新建独立场景与 `biome_ground.gdshader`、`biome_layout.gd`、`biome_preview.gd`，支持 `1～5` 键或顶部按钮切换「全景四生态交界 / 平原 / 雪地 / 沙漠 / 森林」，含 `R` 换种、`F3` 格线、实时生态名与 `F4` 景深切换（自带未导入图片运行时回退加载）。
+4. **生态面积（约 8～9 区块）与资源参数分析待确认**：向用户提交 4 生态生成面积与资源概率建议表，待确认具体数值后再推进后续主世界接入步。
+
+## T-ART-03：城墙与安全城门统一透视比例
+
+2026-12-11，**待用户验收**。城墙立绘后沿从 28 px 调到 30 px，前沿为 32 px。安全城门素材采用相同的 32×50 px 画布和 30:32 远近边比例，蓝色光体的外面使用连续半透明填色。
+
+本轮无新增或变更的机制参数。见 [A-ART-03](ACCEPTANCE.md#a-art-03城墙与安全城门统一透视比例)。
+
+## T-ART-02：石墙后沿微调与铜矿脉贴图
+
+2026-12-11，**待用户验收**。在现有石墙贴图的顶部 8 行微调后顶面，后沿由 26 px 加宽至 28 px，前沿宽 32 px。用户提供的铜矿脉按透明主体裁切，使用 32×26 px 画布，贴地段宽约一格。
+
+本轮无新增或变更的机制参数。详见 [素材来源](../assets/world/build/SOURCE.md) 与 [A-ART-02](ACCEPTANCE.md#a-art-02石墙后沿微调与铜矿脉贴图)。
+
+## T-WORLD-06：哨塔放大与区块缓冲
+
+2026-12-11，**待用户验收**。哨塔立绘和投影采用 `1.5` 倍试用值，立绘底边取占地南缘。石墙沿用 T-ART-01 的贴图，远端加宽的预览已撤回。
+
+`ChunkWorld` 在玩家进入数据窗口外侧 `4` 层区块时重定中心，保留新旧窗口的交集。按原有预算优先补齐当前近场缺失的数据，额外保留 `1` 层已激活场景供折返复用。视口需要更大覆盖范围时可提前重定中心，传送和复活以落点所在块为中心。F3 展示数据窗口中心。见 D-45、[参数清单](PARAMETERS.md#无限区块参数)与 [A-WORLD-06](ACCEPTANCE.md#a-world-06哨塔放大与区块缓冲)。
+
+## T-ART-01：哨塔与石墙贴图更换
+
+2026-12-11，**待用户验收**。用用户提供的灯塔和四角石垛图更新哨塔与石墙立绘，同时更新物品图标。两个建筑沿用现有画布尺寸、根点和资源路径，已放置的建筑也会显示新贴图。立绘底边对齐地格南缘。
+
+本轮无新增或变更的机制参数。手动步骤见 [A-ART-01](ACCEPTANCE.md#a-art-01哨塔与石墙贴图)。
+
+## T-FACTORY-03：地面避障蓝线、无电暂停与闪电标志、警报红闪与取消大退保存
+
+2026-12-11，**待用户验收**。完成以下五项：
+1. **取消特斯拉对工厂/装置电弧（`power_system.gd`）**：`_rebuild_network()` 仅在发电机↔特斯拉骨干节点之间绘制亮蓝电弧与未通电暗青灰最小生成树连线，无线供电覆盖范围内的开采器、树场、工厂、机枪塔与哨塔不再拉出电弧线段；新增 `network_rebuilt` 信号以即时同步工厂通电视觉。
+2. **工厂无电自动暂停与供电闪电标志（`factory_system.gd`）**：工厂失电或配额不足时同步进入暂停状态（本体压暗、停止消耗原料与补给、保留当前库存与计时并在接电后自动继续）；所有通电工厂上方绘制发光像素风闪电图标（手动右键暂停但仍有电时同时保留小闪电标记）。
+3. **取消空中斜向蓝线、改为地面避障横平竖直蓝线（`factory_system.gd`、`build_system.gd`、`chunk_world.tscn`）**：移除 `FactoryLines` 上所有直连空中蓝线与脉冲，新增位于 `z_index = -1` 的地面图层 `FactoryGroundWires`；经 `BuildSystem.is_cell_blocked_cached()` 与优先保持直行的正交 BFS 为子弹工厂→机枪塔、砖厂→受保护连续墙段生成横平竖直绕开占地物体（基地、柱阵、树石、设备、墙等）的地面蓝色电线与沿线补给脉冲。
+4. **二/三级警报屏幕四周红闪氛围（`alert_vignette.gd`、`chunk_world.gd`）**：新建 `HUD/AlertVignette` 边缘渐变遮罩，在二级警报（`3` 次）与三级警报（`5` 次，期间不被二级覆盖）触发时于屏幕四周呈现柔和/强对比红色氛围闪烁（新增 `alert_tier2_*` / `alert_tier3_*` 可调参数）。
+5. **取消点击窗口关闭（大退）的自动保存（`chunk_world.gd`）**：调整 `_notification(NOTIFICATION_WM_CLOSE_REQUEST)` 仅恢复 `SceneTree` 并退出而不自动调用 `save_all_state()`；手动保存与正常退出保存继续通过暂停菜单「保存」「退出」完成。见 D-44。
+
+## T-ENEMY-01：暗影敌人、哨塔警戒与防御战斗闭环
+
+2026-12-11，**待用户验收**。完成以下五项：
+1. **暗影美术与逻辑系统（`enemy_system.gd`）**：导入 `6` 帧 `36×48` 暗影像素图并接入 `2.5D` 直立着色器，实现第 `1～3` 晚安全期、第 `4` 晚起（`20:00～06:00`）于领地外随机点分波生成、按到各基地距离平方反比加权随机锁敌行军、幽灵态穿树石、吞噬地面掉落物（`clear_drops_near_ground()`）、停步摧毁沿途设施（不毁植物且不爆物资）、遇石墙强攻、碰触秒杀玩家与天亮飘散。
+2. **哨塔 `watchtower` 与夜间照明/监控**：生成 `watchtower.png`（`32×74` 与 `16×16` 图标）与 `watchtower.tres`，接入 `StructureCatalog`（`Id.WATCHTOWER = 14`）、`ItemRegistry`、`BaseCraftPanel`（`12 木+8 石+4 铜`）、`PowerSystem`、`TerritorySystem`、`WorldMapSystem` 与 `NightLights`（通电后发出 `175px` 暖金光照并监控周边 `2×2` 区块）。
+3. **三级防线告警与大地图受击城墙感叹号**：新建 `alert_banner.gd` 实现优先级告警横幅（一级：哨塔内设备受击或分领土破墙；二级：分基地受击/摧毁或哨塔内主领土破墙；三级：主基地受击）；`WorldMapUI` 仅在大地图上绘制通电哨塔 `2×2` 监控框及受击城墙闪烁 `!` 标注。
+4. **分层耐久与机枪塔防线**：调整耐久体系（`主基地 300 > 分基地 160 > 石墙 80 > 哨塔/机枪塔 25 > 工厂/设施 8～18`），在 `MiningSystem` 新增 `apply_enemy_structure_damage()` 复用持久伤势与裂痕；在 `FactorySystem` 实现 `advance_turret_combat()`（射程 `10` 格、单发 `12` 伤、消耗弹药、金色弹道与紫烟消散），并用 `combat.save` 持久化主基地剩余血量与击杀计数。
+5. **5 秒复活与游戏结束界面**：玩家被秒杀后非工具随身物品掉于死亡处（保留镐子防卡死），显示倒计时并于 `5.0s` 后在主基地复活（附 `2.0s` 保护）；主基地归零弹出 `game_over_menu.gd`（支持重载上次存档或返回主菜单，不覆写原档）。见 D-43。
+
 ## T-STABILITY-01：存档、远处设施、伤势与传送修复
 
 **待用户验收**。保留退出清空地面掉落物的规则（D-41）。暂停退出和关窗都先检查保存结果，写入失败时可在暂停菜单重试。跨区块建造把占地、清草和放置扣料一起写盘，未提交的事务可以回滚。替换地板时按覆盖前的类型返还。

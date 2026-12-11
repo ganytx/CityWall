@@ -21,7 +21,7 @@ const WALK_GRIPS_BACK := [
 ]
 const USE_GRIPS_FRONT := [IDLE_GRIP_FRONT, Vector2(-11, -15), Vector2(-12, -15), IDLE_GRIP_FRONT]
 const USE_GRIPS_BACK := [IDLE_GRIP_BACK, Vector2(-11, -15), Vector2(-12, -14), IDLE_GRIP_BACK]
-const USE_ANGLES := [-8.0, 55.0, -65.0, -8.0]
+const USE_ANGLES := [-6.0, 28.0, -34.0, -6.0]
 
 ## 玩家负责播动画并报告出手时机。目标是否合法、实际扣多少由世界负责。
 signal use_impact
@@ -31,7 +31,7 @@ signal use_impact
 ## 手里普通物品/方块的最长边，单位为未经透视缩放的像素。
 @export_range(4.0, 32.0, 1.0) var held_item_size: float = 15.0
 ## 手持镐子等工具时的最长边（略大于普通手持方块），单位为未经透视缩放的像素。
-@export_range(8.0, 36.0, 1.0) var held_tool_size: float = 20.0
+@export_range(8.0, 36.0, 1.0) var held_tool_size: float = 24.0
 ## 使用动作播放一整轮的时间。SpriteFrames 的每帧比例保持不变。
 @export_range(0.15, 2.0, 0.05) var use_duration: float = 0.5
 
@@ -129,6 +129,14 @@ func _on_sprite_animation_finished() -> void:
 			_impact_emitted = true
 			use_impact.emit()
 		_cancel_use()
+
+
+func is_moving() -> bool:
+	return _moving or not velocity.is_zero_approx()
+
+
+func cancel_use() -> void:
+	_cancel_use()
 
 
 func _cancel_use() -> void:

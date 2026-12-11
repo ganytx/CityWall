@@ -21,7 +21,9 @@ const SUB_BASE = preload("res://assets/items/sub_base.tres")
 const BULLET_FACTORY = preload("res://assets/items/bullet_factory.tres")
 const BRICK_FACTORY = preload("res://assets/items/brick_factory.tres")
 const MACHINE_GUN = preload("res://assets/items/machine_gun.tres")
+const WATCHTOWER = preload("res://assets/items/watchtower.tres")
 const STONE_WALL = preload("res://assets/items/stone_wall.tres")
+const SAFE_GATE = preload("res://assets/items/safe_gate.tres")
 const WOOD_FLOOR = preload("res://assets/items/wood_floor.tres")
 const STONE_FLOOR = preload("res://assets/items/stone_floor.tres")
 
@@ -47,7 +49,12 @@ const STONE_FLOOR = preload("res://assets/items/stone_floor.tres")
 @export_range(1, 99, 1) var brick_factory_copper_cost: int = 10
 @export_range(1, 99, 1) var machine_gun_stone_cost: int = 10
 @export_range(1, 99, 1) var machine_gun_copper_cost: int = 12
+@export_range(1, 99, 1) var watchtower_wood_cost: int = 12
+@export_range(1, 99, 1) var watchtower_stone_cost: int = 8
+@export_range(1, 99, 1) var watchtower_copper_cost: int = 4
 @export_range(1, 99, 1) var stone_wall_cost: int = 4
+@export_range(1, 99, 1) var safe_gate_stone_cost: int = 12
+@export_range(1, 99, 1) var safe_gate_wood_cost: int = 3
 @export_range(1, 99, 1) var wood_floor_cost: int = 1
 @export_range(1, 99, 1) var stone_floor_cost: int = 1
 
@@ -69,23 +76,53 @@ class Ingredient:
 
 
 class Recipe:
+	var category: String
+	var order_index: int
 	var ingredients: Array[Ingredient] = []
 	var output: ItemDefinition
 	var amount: int
 	var description: String
 
-	func _init(p_ingredients: Array, p_output: ItemDefinition, p_amount: int, p_desc: String) -> void:
+	func _init(p_category: String, p_order: int, p_ingredients: Array, p_output: ItemDefinition, p_amount: int, p_desc: String) -> void:
+		category = p_category
+		order_index = p_order
 		# GDScript 数组字面量为无类型 Array，需用 assign() 转入强类型数组避免传参报错。
 		ingredients.assign(p_ingredients)
 		output = p_output
 		amount = p_amount
 		description = p_desc
 
+	func total_ingredient_count() -> int:
+		var total := 0
+		for entry in ingredients:
+			total += entry.amount
+		return total
+
 	func build_cost_map() -> Dictionary[StringName, int]:
 		var costs: Dictionary[StringName, int] = {}
 		for entry in ingredients:
 			costs[entry.item.item_id] = entry.amount
 		return costs
+
+
+class CategorySpec:
+	var id: String
+	var title: String
+	var subtitle: String
+	var icon_item: ItemDefinition
+
+	func _init(p_id: String, p_title: String, p_subtitle: String, p_icon: ItemDefinition) -> void:
+		id = p_id
+		title = p_title
+		subtitle = p_subtitle
+		icon_item = p_icon
+
+
+class CategoryWidget:
+	var spec: CategorySpec
+	var button: Button
+	var badge: Label
+	var quick_button: Button
 
 
 class SlotWidget:
@@ -98,14 +135,20 @@ class SlotWidget:
 @onready var _tab_storage: Button = $Card/Content/Header/TabStorage
 @onready var _tab_stats: Button = $Card/Content/Header/TabStats
 @onready var _close: Button = $Card/Content/Header/Close
-@onready var _craft_body: HBoxContainer = $Card/Content/Body
-@onready var _recipe_list: VBoxContainer = $Card/Content/Body/ListPanel/Scroll/RecipeList
-@onready var _icon: TextureRect = $Card/Content/Body/DetailPanel/DetailBox/Preview/IconPedestal/Icon
-@onready var _output_name: Label = $Card/Content/Body/DetailPanel/DetailBox/Preview/Info/OutputName
-@onready var _output_desc: Label = $Card/Content/Body/DetailPanel/DetailBox/Preview/Info/OutputDesc
-@onready var _ingredients_box: VBoxContainer = $Card/Content/Body/DetailPanel/DetailBox/Ingredients
-@onready var _status: Label = $Card/Content/Body/DetailPanel/DetailBox/Status
-@onready var _craft: Button = $Card/Content/Body/DetailPanel/DetailBox/Craft
+@onready var _craft_page: VBoxContainer = $Card/Content/CraftPage
+@onready var _category_page: VBoxContainer = $Card/Content/CraftPage/CategoryPage
+@onready var _category_grid: GridContainer = $Card/Content/CraftPage/CategoryPage/CategoryGrid
+@onready var _detail_page: VBoxContainer = $Card/Content/CraftPage/DetailPage
+@onready var _back_btn: Button = $Card/Content/CraftPage/DetailPage/NavRow/BackBtn
+@onready var _category_title: Label = $Card/Content/CraftPage/DetailPage/NavRow/CategoryTitle
+@onready var _quick_tabs: HBoxContainer = $Card/Content/CraftPage/DetailPage/NavRow/QuickTabs
+@onready var _recipe_list: VBoxContainer = $Card/Content/CraftPage/DetailPage/Body/ListPanel/Scroll/RecipeList
+@onready var _icon: TextureRect = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Preview/IconPedestal/Icon
+@onready var _output_name: Label = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Preview/Info/OutputName
+@onready var _output_desc: Label = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Preview/Info/OutputDesc
+@onready var _ingredients_box: VBoxContainer = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Ingredients
+@onready var _status: Label = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Status
+@onready var _craft: Button = $Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Craft
 @onready var _storage_page: VBoxContainer = $Card/Content/StoragePage
 @onready var _deposit_all: Button = $Card/Content/StoragePage/StorageTop/DepositAll
 @onready var _storage_grid: GridContainer = $Card/Content/StoragePage/StoragePanel/StorageScroll/StorageGrid
@@ -122,7 +165,12 @@ var _base_inventory: Inventory
 var _production_stats: ProductionStatsSystem
 var _can_craft_here: Callable
 var _recipes: Array[Recipe] = []
-var _selected_index: int = 0
+var _categories: Array[CategorySpec] = []
+var _category_widgets: Array[CategoryWidget] = []
+var _visible_recipes: Array[Recipe] = []
+var _active_category: String = "build"
+var _craft_subpage: int = 0
+var _selected_recipe: Recipe
 var _active_tab: int = 0
 var _stats_refresh_timer: float = 0.0
 var _row_buttons: Array[Button] = []
@@ -132,90 +180,125 @@ var _bag_widgets: Array[SlotWidget] = []
 
 
 func _ready() -> void:
+	_categories.assign([
+		CategorySpec.new("build", "基础建设", "地板 · 石墙 · 安全城门", STONE_WALL as ItemDefinition),
+		CategorySpec.new("power", "电力能源", "发电机 · 特斯拉装置", GENERATOR as ItemDefinition),
+		CategorySpec.new("logistics", "采矿物流", "开采 · 传输 · 中继站", ITEM_TRANSPORTER as ItemDefinition),
+		CategorySpec.new("industry", "工业农业", "树场 · 子弹厂 · 砖厂", BULLET_FACTORY as ItemDefinition),
+		CategorySpec.new("defense", "防御领地", "机枪塔 · 哨塔 · 分基地", MACHINE_GUN as ItemDefinition),
+	])
 	_recipes.assign([
 		Recipe.new(
-			[Ingredient.new(STONE as ItemDefinition, stone_cost), Ingredient.new(WOOD as ItemDefinition, wood_cost)],
-			EXTRACTOR as ItemDefinition,
-			output_amount,
-			"需建于铜矿脉 · 2/3石 1/3铜"
-		),
-		Recipe.new(
-			[Ingredient.new(COPPER as ItemDefinition, generator_copper_cost), Ingredient.new(STONE as ItemDefinition, generator_stone_cost), Ingredient.new(WOOD as ItemDefinition, generator_wood_cost)],
-			GENERATOR as ItemDefinition,
-			1,
-			"需建于蓝水晶 · 供电 5 台装置"
-		),
-		Recipe.new(
-			[Ingredient.new(COPPER as ItemDefinition, tesla_copper_cost), Ingredient.new(STONE as ItemDefinition, tesla_stone_cost)],
-			TESLA_COIL as ItemDefinition,
-			1,
-			"8格无线输电中继 · 不占名额"
-		),
-		Recipe.new(
-			[Ingredient.new(WOOD as ItemDefinition, transporter_wood_cost), Ingredient.new(COPPER as ItemDefinition, transporter_copper_cost)],
-			ITEM_TRANSPORTER as ItemDefinition,
-			1,
-			"直连≤5格 · 2向线 · 容量10"
-		),
-		Recipe.new(
-			[Ingredient.new(WOOD as ItemDefinition, relay_wood_cost), Ingredient.new(COPPER as ItemDefinition, relay_copper_cost)],
-			LOGISTICS_RELAY as ItemDefinition,
-			1,
-			"直连≤5格 · 4向加粗红线输出 · 容量20"
-		),
-		Recipe.new(
-			[Ingredient.new(WOOD as ItemDefinition, tree_farm_wood_cost), Ingredient.new(STONE as ItemDefinition, tree_farm_stone_cost)],
-			TREE_FARM as ItemDefinition,
-			1,
-			"2×2 占地 · 通电并投种后自动砍种"
-		),
-		Recipe.new(
-			[Ingredient.new(WOOD as ItemDefinition, sub_base_wood_cost), Ingredient.new(COPPER as ItemDefinition, sub_base_copper_cost)],
-			SUB_BASE as ItemDefinition,
-			1,
-			"需铺1格地板 · 领地+3×3区块 · 仓+5格"
-		),
-		Recipe.new(
-			[Ingredient.new(STONE as ItemDefinition, bullet_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, bullet_factory_copper_cost)],
-			BULLET_FACTORY as ItemDefinition,
-			1,
-			"2×2 需4×4地板 · 耗基地铜产子弹"
-		),
-		Recipe.new(
-			[Ingredient.new(STONE as ItemDefinition, brick_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, brick_factory_copper_cost)],
-			BRICK_FACTORY as ItemDefinition,
-			1,
-			"2×2 需4×4地板 · 耗基地石产砖修墙"
-		),
-		Recipe.new(
-			[Ingredient.new(STONE as ItemDefinition, machine_gun_stone_cost), Ingredient.new(COPPER as ItemDefinition, machine_gun_copper_cost)],
-			MACHINE_GUN as ItemDefinition,
-			1,
-			"弹容 10 · 由子弹工厂蓝线自动装填"
-		),
-		Recipe.new(
-			[Ingredient.new(STONE as ItemDefinition, stone_wall_cost)],
-			STONE_WALL as ItemDefinition,
-			1,
-			"防御建筑 · 产出 ×1"
-		),
-		Recipe.new(
+			"build", 0,
 			[Ingredient.new(WOOD as ItemDefinition, wood_floor_cost)],
 			WOOD_FLOOR as ItemDefinition,
 			1,
 			"铺装地板 · 产出 ×1"
 		),
 		Recipe.new(
+			"build", 1,
 			[Ingredient.new(STONE as ItemDefinition, stone_floor_cost)],
 			STONE_FLOOR as ItemDefinition,
 			1,
 			"铺装地板 · 产出 ×1"
 		),
+		Recipe.new(
+			"build", 2,
+			[Ingredient.new(STONE as ItemDefinition, stone_wall_cost)],
+			STONE_WALL as ItemDefinition,
+			1,
+			"防御建筑 · 挡暗影并可受砖厂修复"
+		),
+		Recipe.new(
+			"build", 3,
+			[Ingredient.new(STONE as ItemDefinition, safe_gate_stone_cost), Ingredient.new(WOOD as ItemDefinition, safe_gate_wood_cost)],
+			SAFE_GATE as ItemDefinition,
+			1,
+			"须夹在两堵石墙间 · 玩家可通过 · 暗影只能破坏"
+		),
+		Recipe.new(
+			"power", 4,
+			[Ingredient.new(COPPER as ItemDefinition, tesla_copper_cost), Ingredient.new(STONE as ItemDefinition, tesla_stone_cost)],
+			TESLA_COIL as ItemDefinition,
+			1,
+			"8格无线输电中继 · 不占名额"
+		),
+		Recipe.new(
+			"power", 5,
+			[Ingredient.new(COPPER as ItemDefinition, generator_copper_cost), Ingredient.new(STONE as ItemDefinition, generator_stone_cost), Ingredient.new(WOOD as ItemDefinition, generator_wood_cost)],
+			GENERATOR as ItemDefinition,
+			1,
+			"需建于蓝水晶 · 供电 5 台装置"
+		),
+		Recipe.new(
+			"logistics", 6,
+			[Ingredient.new(WOOD as ItemDefinition, transporter_wood_cost), Ingredient.new(COPPER as ItemDefinition, transporter_copper_cost)],
+			ITEM_TRANSPORTER as ItemDefinition,
+			1,
+			"直连≤5格 · 2向线 · 容量10"
+		),
+		Recipe.new(
+			"logistics", 7,
+			[Ingredient.new(STONE as ItemDefinition, stone_cost), Ingredient.new(WOOD as ItemDefinition, wood_cost)],
+			EXTRACTOR as ItemDefinition,
+			output_amount,
+			"需建于铜矿脉 · 2/3石 1/3铜"
+		),
+		Recipe.new(
+			"logistics", 8,
+			[Ingredient.new(WOOD as ItemDefinition, relay_wood_cost), Ingredient.new(COPPER as ItemDefinition, relay_copper_cost)],
+			LOGISTICS_RELAY as ItemDefinition,
+			1,
+			"直连≤5格 · 4向加粗红线输出 · 容量20"
+		),
+		Recipe.new(
+			"industry", 9,
+			[Ingredient.new(WOOD as ItemDefinition, tree_farm_wood_cost), Ingredient.new(STONE as ItemDefinition, tree_farm_stone_cost)],
+			TREE_FARM as ItemDefinition,
+			1,
+			"2×2 占地 · 通电并投种后自动砍种"
+		),
+		Recipe.new(
+			"industry", 10,
+			[Ingredient.new(STONE as ItemDefinition, bullet_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, bullet_factory_copper_cost)],
+			BULLET_FACTORY as ItemDefinition,
+			1,
+			"2×2 需4×4地板 · 耗基地铜产子弹"
+		),
+		Recipe.new(
+			"industry", 11,
+			[Ingredient.new(STONE as ItemDefinition, brick_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, brick_factory_copper_cost)],
+			BRICK_FACTORY as ItemDefinition,
+			1,
+			"2×2 需4×4地板 · 耗基地石产砖修墙"
+		),
+		Recipe.new(
+			"defense", 12,
+			[Ingredient.new(STONE as ItemDefinition, machine_gun_stone_cost), Ingredient.new(COPPER as ItemDefinition, machine_gun_copper_cost)],
+			MACHINE_GUN as ItemDefinition,
+			1,
+			"弹容 10 · 由地面蓝线自动装填"
+		),
+		Recipe.new(
+			"defense", 13,
+			[Ingredient.new(WOOD as ItemDefinition, watchtower_wood_cost), Ingredient.new(STONE as ItemDefinition, watchtower_stone_cost), Ingredient.new(COPPER as ItemDefinition, watchtower_copper_cost)],
+			WATCHTOWER as ItemDefinition,
+			1,
+			"1×1 需供电 · 发光并监控 2×2 区块告警"
+		),
+		Recipe.new(
+			"defense", 14,
+			[Ingredient.new(WOOD as ItemDefinition, sub_base_wood_cost), Ingredient.new(COPPER as ItemDefinition, sub_base_copper_cost)],
+			SUB_BASE as ItemDefinition,
+			1,
+			"需铺1格地板 · 领地+3×3区块 · 仓+5格"
+		),
 	])
-	_build_recipe_rows()
+	_build_category_cards()
 	_build_slot_grid(_storage_grid, 30, _storage_widgets, "base", _on_storage_slot_pressed)
 	_build_slot_grid(_bag_grid, 10, _bag_widgets, "bag", _on_bag_slot_pressed)
-	_tab_craft.pressed.connect(_switch_tab.bind(0))
+	_back_btn.pressed.connect(_return_to_categories)
+	_tab_craft.pressed.connect(_on_craft_tab_pressed)
 	_tab_storage.pressed.connect(_switch_tab.bind(1))
 	_tab_stats.pressed.connect(_switch_tab.bind(2))
 	_trash_zone.item_dropped.connect(_on_trash_dropped)
@@ -255,13 +338,33 @@ func configure(inventory: Inventory, base_inventory: Inventory, reach_check: Cal
 func open_panel() -> void:
 	_status.text = ""
 	_storage_status.text = ""
-	_refresh_all()
+	_craft_subpage = 0
+	_switch_tab(0)
 	show()
+
+
+func _on_craft_tab_pressed() -> void:
+	_craft_subpage = 0
+	_switch_tab(0)
+
+
+func _return_to_categories() -> void:
+	_craft_subpage = 0
+	_status.text = ""
+	_refresh_all()
+
+
+func _enter_category(category_id: String) -> void:
+	_active_category = category_id
+	_craft_subpage = 1
+	_selected_recipe = null
+	_status.text = ""
+	_refresh_all()
 
 
 func _switch_tab(tab_index: int) -> void:
 	_active_tab = tab_index
-	_craft_body.visible = tab_index == 0
+	_craft_page.visible = tab_index == 0
 	_storage_page.visible = tab_index == 1
 	_stats_page.visible = tab_index == 2
 	_stats_refresh_timer = 0.5
@@ -270,9 +373,101 @@ func _switch_tab(tab_index: int) -> void:
 	_refresh_all()
 
 
-func _build_recipe_rows() -> void:
-	for i in range(_recipes.size()):
-		var recipe := _recipes[i]
+func _build_category_cards() -> void:
+	for spec in _categories:
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(0, 56)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.focus_mode = Control.FOCUS_NONE
+		button.pressed.connect(_enter_category.bind(spec.id))
+		_apply_button_styles(button, row_normal_style, row_hover_style)
+		_category_grid.add_child(button)
+
+		var margin := MarginContainer.new()
+		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		margin.add_theme_constant_override("margin_left", 8)
+		margin.add_theme_constant_override("margin_right", 8)
+		margin.add_theme_constant_override("margin_top", 6)
+		margin.add_theme_constant_override("margin_bottom", 6)
+		button.add_child(margin)
+
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 8)
+		margin.add_child(row)
+
+		var icon_box := PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(34, 34)
+		icon_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if craft_dim_style != null:
+			icon_box.add_theme_stylebox_override("panel", craft_dim_style)
+		row.add_child(icon_box)
+
+		var icon := TextureRect.new()
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.texture = spec.icon_item.icon if spec.icon_item != null else null
+		icon_box.add_child(icon)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.alignment = BoxContainer.ALIGNMENT_CENTER
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.add_theme_constant_override("separation", 1)
+		row.add_child(info)
+
+		var top_line := HBoxContainer.new()
+		top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.add_child(top_line)
+
+		var title_lbl := Label.new()
+		title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_lbl.add_theme_font_size_override("font_size", 12)
+		title_lbl.add_theme_color_override("font_color", Color(0.98, 0.91, 0.72))
+		title_lbl.text = spec.title
+		top_line.add_child(title_lbl)
+
+		var badge_lbl := Label.new()
+		badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge_lbl.add_theme_font_size_override("font_size", 10)
+		top_line.add_child(badge_lbl)
+
+		var sub_lbl := Label.new()
+		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sub_lbl.add_theme_font_size_override("font_size", 9)
+		sub_lbl.add_theme_color_override("font_color", Color(0.65, 0.74, 0.72))
+		sub_lbl.text = spec.subtitle
+		info.add_child(sub_lbl)
+
+		var q_btn := Button.new()
+		q_btn.custom_minimum_size = Vector2(38, 20)
+		q_btn.focus_mode = Control.FOCUS_NONE
+		q_btn.add_theme_font_size_override("font_size", 9)
+		q_btn.text = spec.title.substr(0, 2)
+		q_btn.pressed.connect(_enter_category.bind(spec.id))
+		_quick_tabs.add_child(q_btn)
+
+		var cw := CategoryWidget.new()
+		cw.spec = spec
+		cw.button = button
+		cw.badge = badge_lbl
+		cw.quick_button = q_btn
+		_category_widgets.append(cw)
+
+
+func _rebuild_visible_recipe_rows() -> void:
+	for child in _recipe_list.get_children():
+		_recipe_list.remove_child(child)
+		child.queue_free()
+	_row_buttons.clear()
+	_row_badges.clear()
+
+	for i in range(_visible_recipes.size()):
+		var recipe := _visible_recipes[i]
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(0, 32)
 		button.focus_mode = Control.FOCUS_NONE
@@ -369,12 +564,14 @@ func _build_slot_grid(grid: GridContainer, count: int, out_widgets: Array[SlotWi
 
 
 func _select_recipe(index: int) -> void:
-	if index < 0 or index >= _recipes.size():
+	if index < 0 or index >= _visible_recipes.size():
 		return
-	if _selected_index != index:
-		_selected_index = index
+	var chosen := _visible_recipes[index]
+	if _selected_recipe != chosen:
+		_selected_recipe = chosen
 		_status.text = ""
-	_refresh_all()
+	_refresh_row_styles()
+	_refresh_selected_view()
 
 
 func _on_inventory_changed() -> void:
@@ -394,7 +591,12 @@ func _refresh_all() -> void:
 	_apply_button_styles(_tab_craft, row_selected_style if _active_tab == 0 else row_normal_style, row_hover_style)
 	_apply_button_styles(_tab_storage, row_selected_style if _active_tab == 1 else row_normal_style, row_hover_style)
 	_apply_button_styles(_tab_stats, row_selected_style if _active_tab == 2 else row_normal_style, row_hover_style)
+	_apply_button_styles(_back_btn, row_normal_style, row_hover_style)
 	_apply_button_styles(_deposit_all, craft_ready_style, craft_ready_hover_style)
+	_category_page.visible = _craft_subpage == 0
+	_detail_page.visible = _craft_subpage == 1
+	_refresh_category_cards()
+	_refresh_visible_recipes()
 	_refresh_row_styles()
 	_refresh_selected_view()
 	_refresh_storage_view()
@@ -402,28 +604,79 @@ func _refresh_all() -> void:
 		_refresh_stats_view()
 
 
+func _refresh_category_cards() -> void:
+	for cw in _category_widgets:
+		var total_count := 0
+		var ready_count := 0
+		for r in _recipes:
+			if r.category != cw.spec.id:
+				continue
+			total_count += 1
+			if _has_materials(r):
+				ready_count += 1
+		if ready_count > 0:
+			cw.badge.text = "可制 %d/%d" % [ready_count, total_count]
+			cw.badge.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64))
+		else:
+			cw.badge.text = "0/%d" % total_count
+			cw.badge.add_theme_color_override("font_color", Color(0.54, 0.60, 0.60))
+		var is_cur := cw.spec.id == _active_category
+		if is_cur:
+			_category_title.text = cw.spec.title
+		_apply_button_styles(cw.quick_button, row_selected_style if is_cur else row_normal_style, row_hover_style)
+		cw.quick_button.add_theme_color_override("font_color",
+			Color(0.98, 0.91, 0.72) if is_cur else Color(0.75, 0.80, 0.78))
+
+
+## 按「是否可制作（可制优先）→ 配方需要物品总数量（少到多）→ 原料种类数 → 原始顺序」动态排序当前模块配方。
+func _refresh_visible_recipes() -> void:
+	_visible_recipes.clear()
+	for r in _recipes:
+		if r.category == _active_category:
+			_visible_recipes.append(r)
+	_visible_recipes.sort_custom(func(a: Recipe, b: Recipe) -> bool:
+		var can_a := _has_materials(a)
+		var can_b := _has_materials(b)
+		if can_a != can_b:
+			return can_a
+		var cost_a := a.total_ingredient_count()
+		var cost_b := b.total_ingredient_count()
+		if cost_a != cost_b:
+			return cost_a < cost_b
+		if a.ingredients.size() != b.ingredients.size():
+			return a.ingredients.size() < b.ingredients.size()
+		return a.order_index < b.order_index)
+	if not _visible_recipes.is_empty() and (_selected_recipe == null or not _visible_recipes.has(_selected_recipe)):
+		_selected_recipe = _visible_recipes[0]
+	_rebuild_visible_recipe_rows()
+
+
 func _refresh_row_styles() -> void:
 	for i in range(_row_buttons.size()):
+		var recipe := _visible_recipes[i]
 		var button := _row_buttons[i]
-		var selected := i == _selected_index
+		var selected := recipe == _selected_recipe
 		if selected:
 			_apply_button_styles(button, row_selected_style, row_selected_style)
 		else:
 			_apply_button_styles(button, row_normal_style, row_hover_style)
-		var craftable := _has_materials(_recipes[i])
+		var craftable := _has_materials(recipe)
+		var total_need := recipe.total_ingredient_count()
 		var badge := _row_badges[i]
 		if craftable:
-			badge.text = "可制"
+			badge.text = "可制·%d" % total_need
 			badge.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64))
 		else:
-			badge.text = "×%d" % _recipes[i].amount
+			badge.text = "需%d" % total_need
 			badge.add_theme_color_override("font_color", Color(0.54, 0.60, 0.60))
 
 
 func _refresh_selected_view() -> void:
-	if _recipes.is_empty():
+	if _visible_recipes.is_empty():
 		return
-	var active := _recipes[_selected_index]
+	if _selected_recipe == null or not _visible_recipes.has(_selected_recipe):
+		_selected_recipe = _visible_recipes[0]
+	var active := _selected_recipe
 	_icon.texture = active.output.icon
 	_output_name.text = active.output.display_name
 	_output_desc.text = active.description
@@ -672,7 +925,9 @@ func _craft_pressed() -> void:
 	if not _can_craft_here.call():
 		hide()
 		return
-	var active := _recipes[_selected_index]
+	if _selected_recipe == null:
+		return
+	var active := _selected_recipe
 	match Inventory.try_craft_combined(_base_inventory, _inventory, _inventory, active.build_cost_map(), active.output, active.amount):
 		Inventory.CraftResult.OK:
 			_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
