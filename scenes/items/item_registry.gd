@@ -14,6 +14,12 @@ const GENERATOR = preload("res://assets/items/generator.tres")
 const TESLA_COIL = preload("res://assets/items/tesla_coil.tres")
 const ITEM_TRANSPORTER = preload("res://assets/items/item_transporter.tres")
 const LOGISTICS_RELAY = preload("res://assets/items/logistics_relay.tres")
+const TREE_SEED = preload("res://assets/items/tree_seed.tres")
+const TREE_FARM = preload("res://assets/items/tree_farm.tres")
+const SUB_BASE = preload("res://assets/items/sub_base.tres")
+const BULLET_FACTORY = preload("res://assets/items/bullet_factory.tres")
+const BRICK_FACTORY = preload("res://assets/items/brick_factory.tres")
+const MACHINE_GUN = preload("res://assets/items/machine_gun.tres")
 
 static var _by_id: Dictionary[StringName, ItemDefinition] = {}
 
@@ -34,6 +40,12 @@ static func _ensure_map() -> void:
 		TESLA_COIL as ItemDefinition,
 		ITEM_TRANSPORTER as ItemDefinition,
 		LOGISTICS_RELAY as ItemDefinition,
+		TREE_SEED as ItemDefinition,
+		TREE_FARM as ItemDefinition,
+		SUB_BASE as ItemDefinition,
+		BULLET_FACTORY as ItemDefinition,
+		BRICK_FACTORY as ItemDefinition,
+		MACHINE_GUN as ItemDefinition,
 	]
 	for item in all_items:
 		if item != null and item.item_id != &"":

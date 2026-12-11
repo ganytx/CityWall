@@ -206,9 +206,7 @@ T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **C
 | --- | --- | --- |
 | 树的基础画面尺寸 | 曾记录为 `4.0` → 以实际运行值 `1.5` 倍为准 | 选中 **ChunkWorld → Vegetation → Tree Visual Scale**。范围 1～6，`chunk_world.gd` 默认 `1.5`。立绘和投影围绕树根同比放大，再叠加镜头透视。占格和碰撞依原种类计算 |
 | 单槽最大堆叠 | 无堆叠 → 默认 `99` 件 | `assets/items/item_definition.gd` 定义。选中 `wood.tres` 可在 **Max Stack** 给该物品覆盖，范围 1～999；物品栏仍为 10 格 |
-| 测试掉落开关、位置与种类 | 无 → 开，同格木头 | **ChunkWorld → Drop Test → Drop Test Enabled**。`DROP_TEST_CELL` 为出生格 `(0,3)` 加 `(2,0)`，即 `(2,3)`。从出生点可移动后开始计时 |
-| 测试间隔 | 无 → `1.0 s` | **Drop Test Interval**，0.05～5 s；变小可加快连续生成 |
-| 单次掉落件数 | 无 → `1` | **Drop Test Amount**，1～999；设为 100 可快速复验拆堆，适用于测试点 |
+| 测试木头生成（已退役） | 原开局每秒在 `(2,3)` 掉落 1 木 → 已彻底移除 `Drop Test` 组与持续生成 | `chunk_world.gd` 已移除 `DROP_TEST_CELL`、`_update_drop_test()` 与 3 个导出字段 |
 | 掉落弹散与合并 | 同格最多显示 5 张静态图标 → 独立实体随机弹散，局部超过 5 个自动合并 | `world_drops.gd` 的 `MAX_LOCAL_ENTITIES=5`、`MERGE_RADIUS_PX=48.0`、`MERGE_DURATION=0.18`、`POP_DURATION=0.36`、`SCATTER_MIN_PX=10.0`、`SCATTER_MAX_PX=24.0`、`POP_HEIGHT_MIN=12.0`、`POP_HEIGHT_MAX=18.0`、`DEFAULT_SPLIT_PIECES=5` |
 | 拾取延迟与半径 | 同格即捡 → 落地延迟 `0.14 s`、半径 `24 px` | `world_drops.gd` 的 `PICKUP_DELAY` 与 `PICKUP_RADIUS_PX`；`drop_system.gd` 按玩家脚底逻辑像素收集周围 3×3 格掉落，`item_inventory.gd` 计算实际入栏件数 |
 | 物品栏选择 | 无 → 默认第一格，滚轮首尾循环 | `hotbar.gd` 的 `selected_index`、`SLOT_KEYS` 和输入处理；点击可选任意存在的槽位。选中框资源位于 `hotbar.tscn` |
@@ -246,8 +244,20 @@ T-WORLD-04，D-15、D-16。打开 `chunk_world.tscn` 并在 Inspector 选中 **C
 | 建筑与地板放置属性 | 无 → `place_category`、`requires_floor` | `assets/items/item_definition.gd`；石墙、开采器、发电机、特斯拉、运输装置、中继站均为 `STRUCTURE (2)`，地板为 `FLOOR (1)`，工厂/仓库等建筑设为 `BUILDING (3)` 且 `requires_floor = true` |
 | 石墙与地板耐久 | 无 → 石墙 25 血 / 地板 10 血 | **ChunkWorld → Interaction → Stone Wall Health、Floor Health**（1～999），不回血；镐子拆除后掉落对应原物品 1 件 |
 | 矿脉、电力与物流装置耐久 | 开采器 20 / 发电机 30 / 特斯拉 20 / 铜矿 20 → 新增 运输装置 `15` / 中继站 `20` | **ChunkWorld → Interaction → Extractor / Generator / Tesla Coil / Transporter / Relay / Copper Mine Health**（1～999） |
-| 电力传输与容量 | 无 → 传电半径 8 格 / 每台发电机带 5 台 / 采铜 6 秒 | **ChunkWorld → Power → Power Range Cells（1～24）、Generator Capacity（1～32）、Extractor Interval（0.5～30 s）** |
+| 电力传输与容量 | 传电半径 8 格 / 发电机带 5 台 / 采矿 6 秒(原必出铜) → 新增 `extractor_copper_chance = 0.3333`（2/3 石 + 1/3 铜），自动树场同占 5 台名额；移除临时参数 `tesla_max_links`，电网骨干改为全局无环 Kruskal 最小生成树（含未通电分量） | **ChunkWorld → Power → Power Range Cells、Generator Capacity、Extractor Interval、Extractor Copper Chance（0～1）** |
 | 铜矿脉与蓝水晶分布 | 铜簇概率 `0.32`、蓝水晶概率 `0.25` → 铜簇 `0.16`、蓝水晶 `0.38` | `chunk_generator.gd` 的 `COPPER_GROUP_CHANCE`、`CRYSTAL_CHUNK_CHANCE`（出生保底铜矿簇与蓝水晶保持不变） |
-| 基地仓库与吸收 | 无 → 30 格仓库，自动吸取 3 格内掉落物 | `chunk_world.gd` 的 `BASE_STORAGE_SLOTS=30`、**Logistics → Base Absorb Radius（1～8）**，存盘于 `player.save` 的 `base_slots` |
+| 基地仓库与吸收 | 固定 30 格 → 主基地 `30` + 每座分基地 `+5` 格，所有主/分基地自动吸取 3 格内掉落物 | `BASE_STORAGE_SLOTS=30`、**ChunkWorld → Territory → Sub Base Bonus Slots（1～20）**、**Logistics → Base Absorb Radius（1～8）**，存盘于 `player.save` |
 | 物流网络与容量速度 | 无 → 正交连接 `5` 格 / 运输容量 `10` / 中继容量 `20` / 线速 `2.5` 格/秒 / 发运 `0.35s` / 吸取 `0.25s` | **ChunkWorld → Logistics → Logistics Range Cells、Transporter Capacity、Relay Capacity、Logistics Travel Speed、Logistics Send Interval、Logistics Pickup Interval** |
-| 玩家、基地与物流存档 | 仅 `player.save` → `player.save`（含 `base_slots`）+ `logistics.save` | `chunk_save.gd` 的 `read/write_player_state()`、`read/write_logistics_state()`，路径在 `user://city_wall_worlds/seed_<种子>/` |
+| 树种、树场与分基地 | 无 → 掉种率 `30%` / 手种成长 `600s` / 树场成长 `180s`（已从 `60s` 调为 3 分钟，出 `5` 木） / 配方：树场 `10木+10石`、分基地 `40木+40铜` | **ChunkWorld → Interaction → Tree Seed Drop Chance、Sapling/Tree Farm/Sub Base Health**；**ChunkWorld → Farming → Sapling Grow Seconds、Tree Farm Grow Seconds（2～600s）**、`Tree Farm Wood Output`；**BaseCraftPanel → Tree Farm / Sub Base Cost** |
+| 领地与工厂区尺度 | 无 → 领地 `3×3` 区块（`48×48` 格）/ 工厂区与蓝线范围 `2×2` 区块（`32×32` 格） | **ChunkWorld → Territory → Territory Chunks Side（1～8）、Factory Chunks Side（1～6）** |
+| 工业与防御建筑耐久/配方 | 无 → 工厂 `2×2` 占格（需外圈 `4×4` 地板）；子弹工厂 `35 血`（`20石+15铜`）、砖厂 `35 血`（`25石+10铜`）、机枪塔 `35 血`（`10石+12铜`） | **ChunkWorld → Interaction → Bullet Factory / Brick Factory / Machine Gun Health（1～999）**；**BaseCraftPanel → Bullet Factory / Brick Factory / Machine Gun Stone & Copper Cost** |
+| 子弹工厂与机枪塔参数 | 无 → 耗基地 `1` 铜／`2.0s` 产 `5` 发（上限 `30`），每 `0.4s` 蓝线补 `1` 发；机枪塔弹容 `10` 发、扫视速度 `0.65 rad/s` | **ChunkWorld → Factory → Bullet Produce Interval / Copper Cost / Batch Output / Buffer Max / Supply Interval / Machine Gun Max Ammo / Turret Sweep Speed** |
+| 砖厂生产与修墙参数 | 无 → 耗基地 `1` 石／`2.5s` 产 `1` 砖（上限 `20`），每 `0.8s` 用 `1` 砖回复受损石墙 `10` 血 | **ChunkWorld → Factory → Brick Produce Interval / Stone Cost / Batch Output / Buffer Max / Repair Interval / Heal Amount** |
+| 玩家、基地、物流、农业与工厂存档 | 增设工业存档 `factories.save`（存 `factories`、`turrets` 与 `unprotected_walls`） | `chunk_save.gd` 的 `read/write_player_state()`、`read/write_logistics_state()`、`read/write_farming_state()`、`read/write_factory_state()`，`user://city_wall_worlds/seed_<种子>/` |
+| 主/分基地地板与右键停产/城墙保护 | 无 → 主基地 `2×2` 固定石砖；分基地需 1 格地板（领地外可铺地板）；`paused`、`unprotected_walls` 持久保存 | `build_system.gd`（`bind_chunk_ground`、`can_place_item_at`）、`factory_system.gd`（`toggle_factory_paused`、`toggle_wall_protection`） |
+| 0.5s 悬停详情与物品栏名称提示 | 无 → 悬停停留 **`0.5 s`**（移动 > `8 px` 重置）；切槽显示 **`1.8 s`**（末尾 `0.6 s` 淡出） | **ChunkWorld → Interaction → Hover Tooltip Delay（0.1～2.0s）**；**Hotbar → Name Display Duration（0.5～5.0s）** |
+| 小地图、大地图与基地传送 | 区块级探索 → 实际视野外扩 **`5` 格**逐格位图（`explored_masks` 入 `map.save`）；主基地柱内 `Rect2i(-4,-3,8,6)` / 分基地 `3` 格触发传送 | **ChunkWorld → Map → Map Explore Margin Cells（0～16）**、**ChunkWorld → Territory → Sub Base Teleport Radius（1～8）**、`territory_system.gd`（`MAIN_BASE_TELEPORT_RECT`）、`chunk_save.gd` `read/write_map_state()` |
+| 按 Q 丢弃手持物品节拍 | 无 → 长按启动延迟 **`0.28 s`** / 连丢间隔 **`0.09 s`** / 玩家防吸回冷却 **`1.0 s`** | **ChunkWorld → Interaction → Drop Key Initial Delay / Drop Key Repeat Interval / Player Drop Pickup Delay** |
+| 基地产量统计与主基地保护地板 | 无 → `60 s` 环形滑窗统计 + `stats.save`（仅基地面板内查看）；`BASE_FOOTPRINT` 2×2 石砖不可挖掘/替换 | `production_stats_system.gd`（`WINDOW_SECONDS = 60`）、`chunk_save.gd`（`read/write_production_stats()`）、`build_system.gd`（`is_protected_floor()`） |
+| 24 小时昼夜时间与分档 2D 光照 | 静态日光 → `24 h` / **`24 min`**（`06:00～20:00` 白天），初始 `08:00`，夜间亮度基准 `0.30`，分档级数 **`5`**、法线强度 **`0.85`**，`16` 盏 `PointLight2D` 池，热键 **`F7` 变速 / `F8` +2h**，`time.save` 存盘 | **ChunkWorld → Time → Day Length Minutes（0.5～120）、Initial Time Hours（0～23.95）、Time Scale（0～240）、Dynamic Lighting Enabled、Night Ambient Brightness（0.08～0.85）、Night Lights Enabled、Light Shade Levels（2～10）、Light Normal Strength（0～1）** |
+| 开始界面与存档元数据 | 主场景为移动测试，读档回出生格 → 主场景切换为 `scenes/main_menu/main_menu.tscn`；`world.save` 增存 `world_name` / `updated_unix`，`player.save` 增存 `player_pos`（无数值平衡参数变动） | `project.godot`（`run/main_scene`）、`scenes/main_menu/main_menu.gd`（`DEFAULT_TREE_DENSITY=0.68`、`DEFAULT_GRASS_DENSITY=0.62`）、`scenes/chunk_world/chunk_save.gd`、`scenes/chunk_world/pause_menu.gd` |

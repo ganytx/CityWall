@@ -11,8 +11,10 @@ extends RefCounted
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
 const DropSystem = preload("res://scenes/chunk_world/drop_system.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
 const Inventory = preload("res://scenes/items/item_inventory.gd")
+const StructureCatalog = preload("res://scenes/chunk_world/structure_catalog.gd")
 
 signal state_changed
 
@@ -36,11 +38,12 @@ const BASE_EJECTED_MIN_AGE: float = 0.25
 const NODE_PICKUP_MIN_AGE: float = 0.50
 const PLAYER_PRIORITY_RADIUS_PX: float = 40.0
 
-enum NodeKind { NONE = 0, TRANSPORTER = 5, RELAY = 6 }
+# 节点保存的编号沿用对应建筑，存档不需要一份重复的编号表。
+const NodeKind = StructureCatalog.Id
 
 class LogisticsNode:
 	var cell: Vector2i
-	var kind: NodeKind
+	var kind: int
 	var order_id: int
 	var neighbors: Array[Vector2i] = []
 	var stored_items: Array[ItemDefinition] = []
@@ -86,9 +89,11 @@ var _projection: WorldProjection
 var _drop_system: DropSystem
 var _base_inventory: Inventory
 var _player_inventory: Inventory
+var _territory_system: TerritorySystem
 var _local_ground_fn: Callable
 var _is_cell_blocked_fn: Callable
 var _player_ground_pos_fn: Callable
+var _is_cell_active_fn: Callable
 
 var _next_order_id: int = 1
 var _nodes: Dictionary[Vector2i, LogisticsNode] = {}
@@ -103,18 +108,29 @@ func configure(
 	drop_system: DropSystem,
 	base_inventory: Inventory,
 	player_inventory: Inventory,
+	territory_system: TerritorySystem,
 	local_ground_fn: Callable,
 	is_cell_blocked_fn: Callable,
-	player_ground_pos_fn: Callable
+	player_ground_pos_fn: Callable,
+	is_cell_active_fn: Callable = Callable()
 ) -> void:
 	_lines_node = lines_node
 	_projection = projection
 	_drop_system = drop_system
 	_base_inventory = base_inventory
 	_player_inventory = player_inventory
+	_territory_system = territory_system
 	_local_ground_fn = local_ground_fn
 	_is_cell_blocked_fn = is_cell_blocked_fn
 	_player_ground_pos_fn = player_ground_pos_fn
+	_is_cell_active_fn = is_cell_active_fn
+
+
+## 分基地增减时重算全网到任意主/分基地的跳数与中继站输出端。
+func on_bases_changed() -> void:
+	_recompute_hops()
+	_refresh_relay_outputs()
+	_queue_redraw()
 
 
 func has_node(cell: Vector2i) -> bool:
@@ -130,6 +146,8 @@ func has_free_capacity(node: LogisticsNode) -> bool:
 
 
 func is_near_base(cell: Vector2i) -> bool:
+	if _territory_system != null:
+		return _territory_system.is_near_any_base(cell, base_absorb_radius)
 	return get_base_absorb_rect().has_point(cell)
 
 
@@ -244,18 +262,22 @@ func unregister_node(cell: Vector2i) -> void:
 
 
 func advance(delta: float) -> void:
-	# 1. 对基地周围 3 格内满足条件的掉落物发起向心吸引飞行特效（飞至中心后再入库消失）。
+	# 1. 对主基地与所有分基地周围 3 格内满足条件的掉落物发起向心吸引飞行特效（飞至最近基地中心后再入库消失）。
 	_base_absorb_cooldown -= delta
 	if _base_absorb_cooldown <= 0.0:
 		_base_absorb_cooldown = BASE_ABSORB_INTERVAL
 		if _drop_system != null and _base_inventory != null:
-			var started := _drop_system.begin_base_absorb_in_rect(
-				get_base_absorb_rect(),
-				BASE_DROP_MIN_AGE,
-				BASE_EJECTED_MIN_AGE,
-				Vector2.ZERO,
-				_base_inventory
-			)
+			var started := 0
+			var rects: Array[Rect2i] = _territory_system.get_all_base_absorb_rects(base_absorb_radius) if _territory_system != null else [get_base_absorb_rect()]
+			for rect: Rect2i in rects:
+				var center_ground := _territory_system.nearest_base_ground_center(rect.get_center()) if _territory_system != null else Vector2.ZERO
+				started += _drop_system.begin_base_absorb_in_rect(
+					rect,
+					BASE_DROP_MIN_AGE,
+					BASE_EJECTED_MIN_AGE,
+					center_ground,
+					_base_inventory
+				)
 			if started > 0:
 				_queue_redraw()
 
@@ -321,11 +343,14 @@ func draw_logistics(canvas: Node2D) -> void:
 		if node.kind == NodeKind.RELAY and node.output_target != NO_CELL:
 			relay_outputs[node.cell] = node.output_target
 
-	# 1. 绘制所有连接；中继站唯一输出端明显加粗加红并带双向对比箭头。
+	# 1. 绘制所有连接（两端均离屏时跳过）；中继站唯一输出端明显加粗加红（不画箭头）。
 	for a_cell: Vector2i in _nodes:
 		var a_node: LogisticsNode = _nodes[a_cell]
+		var a_active: bool = not _is_cell_active_fn.is_valid() or bool(_is_cell_active_fn.call(a_cell))
 		for b_cell: Vector2i in a_node.neighbors:
 			if a_cell >= b_cell:
+				continue
+			if not a_active and not _is_cell_active_fn.call(b_cell):
 				continue
 			var b_node: LogisticsNode = _nodes.get(b_cell)
 			if b_node == null:
@@ -340,23 +365,22 @@ func draw_logistics(canvas: Node2D) -> void:
 			if is_relay_output:
 				var out_from := p_from if a_is_out else p_to
 				var out_to := p_to if a_is_out else p_from
-				_draw_projected_segment(canvas, out_from, out_to, Color(0.24, 0.03, 0.04, 0.98), 6.4 * scale_hint)
-				_draw_projected_segment(canvas, out_from, out_to, Color(0.96, 0.22, 0.18, 0.98), 3.4 * scale_hint)
-				_draw_flow_arrows(canvas, out_from, out_to, scale_hint)
+				_draw_projected_red_gradient(canvas, out_from, out_to, 1.45 * scale_hint, 4.2 * scale_hint)
 			else:
 				_draw_projected_segment(canvas, p_from, p_to, Color(0.07, 0.08, 0.11, 0.95), 2.2 * scale_hint)
 
-	# 若中继站就在基地 3 格内 (hops == 0)，绘制指向基地信标的短加粗红线与箭头，标明直投基地。
+	# 若中继站就在主/分基地 3 格内 (hops == 0)，绘制指向最近基地的短加粗红线（两侧渐变）。
 	for node: LogisticsNode in _nodes.values():
 		if node.kind == NodeKind.RELAY and node.hops == 0:
+			if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(node.cell):
+				continue
 			var p_from := _node_tip_view(node)
-			var base_local: Vector2 = _local_ground_fn.call(Vector2i.ZERO)
-			var base_view := _projection.ground_to_view(base_local) + Vector2(0.0, -24.0)
+			var origin_local: Vector2 = _local_ground_fn.call(Vector2i.ZERO)
+			var base_center_abs := _territory_system.nearest_base_ground_center(node.cell) if _territory_system != null else Vector2.ZERO
+			var base_view := _projection.ground_to_view(origin_local + base_center_abs) + Vector2(0.0, -24.0)
 			var p_to := p_from.lerp(base_view, clampf(26.0 / maxf(1.0, p_from.distance_to(base_view)), 0.0, 0.85))
 			scale_hint = _projection.drawn_scale_at(p_from.y)
-			_draw_projected_segment(canvas, p_from, p_to, Color(0.24, 0.03, 0.04, 0.98), 6.0 * scale_hint)
-			_draw_projected_segment(canvas, p_from, p_to, Color(0.96, 0.22, 0.18, 0.98), 3.2 * scale_hint)
-			_draw_flow_arrows(canvas, p_from, p_to, scale_hint)
+			_draw_projected_red_gradient(canvas, p_from, p_to, 1.35 * scale_hint, 3.9 * scale_hint)
 
 	# 2. 渲染沿黑线运输中的物品（按 Y 从远到近绘制）。
 	if _transits.is_empty():
@@ -365,6 +389,8 @@ func draw_logistics(canvas: Node2D) -> void:
 	ordered.sort_custom(func(x: TransitItem, y: TransitItem) -> bool:
 		return x.from_cell.y + (x.to_cell.y - x.from_cell.y) * x.progress < y.from_cell.y + (y.to_cell.y - y.from_cell.y) * y.progress)
 	for transit: TransitItem in ordered:
+		if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(transit.from_cell) and not _is_cell_active_fn.call(transit.to_cell):
+			continue
 		var from_node: LogisticsNode = _nodes.get(transit.from_cell)
 		var to_node: LogisticsNode = _nodes.get(transit.to_cell)
 		if from_node == null or to_node == null or transit.item == null:
@@ -522,13 +548,14 @@ func deserialize(data: Dictionary, resolve_item: Callable) -> bool:
 func _try_dispatch_from(node: LogisticsNode) -> bool:
 	if node.stored_items.is_empty():
 		return false
-	# 1. 位于基地 3 格内的装置直接朝基地投出掉落物（由基地自动吸收）。
+	# 1. 位于主/分基地 3 格内的装置直接朝最近基地中心投出掉落物（由基地自动吸收）。
 	if node.hops == 0:
 		var item: ItemDefinition = node.stored_items[0]
 		node.stored_items.remove_at(0)
 		if _drop_system != null and item != null:
-			var drop_cell := _pick_base_eject_cell(node.cell)
-			var to_base := Vector2.ZERO - ((Vector2(drop_cell) + Vector2(0.5, 0.5)) * CELL_SIZE)
+			var target_center := _territory_system.nearest_base_ground_center(node.cell) if _territory_system != null else Vector2.ZERO
+			var drop_cell := _pick_base_eject_cell(node.cell, target_center)
+			var to_base := target_center - ((Vector2(drop_cell) + Vector2(0.5, 0.5)) * CELL_SIZE)
 			_drop_system.spawn_directed_drop(drop_cell, item, to_base, true)
 		return true
 
@@ -570,8 +597,8 @@ func _try_dispatch_from(node: LogisticsNode) -> bool:
 	return true
 
 
-func _pick_base_eject_cell(from_cell: Vector2i) -> Vector2i:
-	var to_base := Vector2.ZERO - (Vector2(from_cell) + Vector2(0.5, 0.5))
+func _pick_base_eject_cell(from_cell: Vector2i, target_center_px: Vector2) -> Vector2i:
+	var to_base := target_center_px - ((Vector2(from_cell) + Vector2(0.5, 0.5)) * CELL_SIZE)
 	var step := Vector2i.ZERO
 	if absf(to_base.x) >= absf(to_base.y):
 		step.x = 1 if to_base.x > 0.0 else -1
@@ -732,19 +759,117 @@ func _draw_projected_segment(canvas: Node2D, from_view: Vector2, to_view: Vector
 	canvas.draw_polyline(points, color, maxf(1.0, width), false)
 
 
-func _draw_flow_arrows(canvas: Node2D, from_view: Vector2, to_view: Vector2, scale_hint: float) -> void:
-	for ratio: float in [0.38, 0.72]:
-		var center := _projection.project_drawn(from_view.lerp(to_view, ratio))
-		var back := _projection.project_drawn(from_view.lerp(to_view, maxf(0.0, ratio - 0.08)))
-		var dir := (center - back).normalized()
-		if dir.is_zero_approx():
+func _draw_projected_red_gradient(canvas: Node2D, from_view: Vector2, to_view: Vector2, core_half_w: float, outer_half_w: float) -> void:
+	var points := PackedVector2Array()
+	for i in range(LINE_SEGMENTS + 1):
+		var t := float(i) / float(LINE_SEGMENTS)
+		points.append(_projection.project_drawn(from_view.lerp(to_view, t)))
+	draw_red_gradient_polyline(canvas, points, core_half_w, outer_half_w)
+
+
+## 绘制中心亮红、向线身左右两侧平滑羽化渐隐至透明的多边形渐变线（世界场景与大地图共用）。
+static func draw_red_gradient_polyline(canvas: CanvasItem, points: PackedVector2Array, core_half_w: float, outer_half_w: float) -> void:
+	var count := points.size()
+	if count < 2:
+		return
+	var outer := maxf(outer_half_w, core_half_w + 0.5)
+	var normals: Array[Vector2] = []
+	normals.resize(count)
+	var fallback_tan := Vector2.RIGHT
+	for i in range(count):
+		var tangent := Vector2.ZERO
+		if i == 0:
+			tangent = points[1] - points[0]
+		elif i == count - 1:
+			tangent = points[count - 1] - points[count - 2]
+		else:
+			tangent = points[i + 1] - points[i - 1]
+		if tangent.length_squared() <= 0.0001:
+			tangent = fallback_tan
+		else:
+			tangent = tangent.normalized()
+			fallback_tan = tangent
+		normals[i] = Vector2(-tangent.y, tangent.x)
+
+	var offsets: Array[float] = [-outer, -core_half_w, 0.0, core_half_w, outer]
+	var colors: Array[Color] = [
+		Color(0.96, 0.14, 0.12, 0.0),
+		Color(0.96, 0.22, 0.18, 0.90),
+		Color(1.00, 0.44, 0.34, 0.98),
+		Color(0.96, 0.22, 0.18, 0.90),
+		Color(0.96, 0.14, 0.12, 0.0),
+	]
+	for i in range(count - 1):
+		if points[i].distance_squared_to(points[i + 1]) <= 0.01:
 			continue
-		var perp := Vector2(-dir.y, dir.x)
-		var arm := 6.5 * scale_hint
-		var spread := 4.6 * scale_hint
-		var pts := PackedVector2Array([center - dir * arm + perp * spread, center, center - dir * arm - perp * spread])
-		canvas.draw_polyline(pts, Color(0.24, 0.03, 0.04, 0.98), maxf(2.2, 3.6 * scale_hint), false)
-		canvas.draw_polyline(pts, Color(1.0, 0.42, 0.34, 0.98), maxf(1.4, 2.0 * scale_hint), false)
+		var p0 := points[i]
+		var p1 := points[i + 1]
+		var n0 := normals[i]
+		var n1 := normals[i + 1]
+		for band in range(4):
+			var quad := PackedVector2Array([
+				p0 + n0 * offsets[band],
+				p1 + n1 * offsets[band],
+				p1 + n1 * offsets[band + 1],
+				p0 + n0 * offsets[band + 1],
+			])
+			var quad_cols := PackedColorArray([
+				colors[band],
+				colors[band],
+				colors[band + 1],
+				colors[band + 1],
+			])
+			canvas.draw_polygon(quad, quad_cols)
+
+
+## 返回全图已登记物流节点、连线（含中继输出红线标记与基地 3 格内投递线）的只读快照，零磁盘读取。
+func get_map_network_snapshot() -> Dictionary:
+	var relay_outputs: Dictionary[Vector2i, Vector2i] = {}
+	var node_list: Array[Dictionary] = []
+	for node: LogisticsNode in _nodes.values():
+		var is_relay := node.kind == NodeKind.RELAY
+		if is_relay and node.output_target != NO_CELL:
+			relay_outputs[node.cell] = node.output_target
+		node_list.append({
+			"cell": node.cell,
+			"pos": Vector2(node.cell) + Vector2(0.5, 0.5),
+			"is_relay": is_relay,
+			"hops": node.hops,
+		})
+
+	var edge_list: Array[Dictionary] = []
+	for a_cell: Vector2i in _nodes:
+		var a_node: LogisticsNode = _nodes[a_cell]
+		for b_cell: Vector2i in a_node.neighbors:
+			if a_cell >= b_cell or not _nodes.has(b_cell):
+				continue
+			var a_out := relay_outputs.has(a_cell) and relay_outputs[a_cell] == b_cell
+			var b_out := relay_outputs.has(b_cell) and relay_outputs[b_cell] == a_cell
+			var p_from := Vector2(a_cell) + Vector2(0.5, 0.5)
+			var p_to := Vector2(b_cell) + Vector2(0.5, 0.5)
+			edge_list.append({
+				"from_cell": a_cell,
+				"to_cell": b_cell,
+				"from": p_from,
+				"to": p_to,
+				"is_red": a_out or b_out,
+			})
+
+	for node: LogisticsNode in _nodes.values():
+		if node.kind == NodeKind.RELAY and node.hops == 0:
+			var p_start := Vector2(node.cell) + Vector2(0.5, 0.5)
+			var base_center_cell := (_territory_system.nearest_base_ground_center(node.cell) / CELL_SIZE) if _territory_system != null else Vector2.ZERO
+			var dist := p_start.distance_to(base_center_cell)
+			var p_end := p_start.lerp(base_center_cell, clampf(1.2 / maxf(0.1, dist), 0.0, 0.85))
+			var base_cell := Vector2i(floori(base_center_cell.x), floori(base_center_cell.y))
+			edge_list.append({
+				"from_cell": node.cell,
+				"to_cell": base_cell,
+				"from": p_start,
+				"to": p_end,
+				"is_red": true,
+			})
+	return {"nodes": node_list, "edges": edge_list}
 
 
 func _mark_changed() -> void:
@@ -758,7 +883,7 @@ func _queue_redraw() -> void:
 		_lines_node.queue_redraw()
 
 
-static func _kind_from_structure_id(structure_id: int) -> NodeKind:
+static func _kind_from_structure_id(structure_id: int) -> int:
 	match structure_id:
 		NodeKind.TRANSPORTER:
 			return NodeKind.TRANSPORTER

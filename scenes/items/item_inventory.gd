@@ -4,6 +4,8 @@ extends RefCounted
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
 
 signal changed
+signal item_inserted(item_id: StringName, amount: int)
+signal item_consumed(item_id: StringName, amount: int)
 
 enum CraftResult { OK, MISSING_ITEMS, NO_SPACE }
 
@@ -14,6 +16,14 @@ class Stack:
 	func _init(definition: ItemDefinition, quantity: int) -> void:
 		item = definition
 		amount = quantity
+
+
+class BuildPayment:
+	var slots: Array[Stack] = []
+	var serialized_slots: Array = []
+	var used_item_id: StringName
+	var refund_item: ItemDefinition
+	var refund_as_drop: bool = false
 
 
 ## 为空的槽存 null；有物品的槽始终有正数数量。
@@ -30,6 +40,7 @@ func try_insert(item: ItemDefinition, amount: int) -> int:
 	var accepted := _insert_into(slots, item, amount)
 	if accepted > 0:
 		changed.emit()
+		item_inserted.emit(item.item_id, accepted)
 	return accepted
 
 
@@ -79,6 +90,33 @@ func transfer_slot_to(slot_index: int, target) -> int:
 	return moved
 
 
+## 动态调整库存格子上限（供建造/拆除分基地增减 5 格仓库使用）。
+## 缩容时先尝试将尾部物品并入保留槽位，仍放不下的作为溢出 Stack 数组返回以掉落在世界地面。
+func resize_slots(new_size: int) -> Array[Stack]:
+	var target_size := maxi(0, new_size)
+	var overflow: Array[Stack] = []
+	if target_size == slots.size():
+		return overflow
+	if target_size > slots.size():
+		slots.resize(target_size)
+		changed.emit()
+		return overflow
+	var retained: Array[Stack] = []
+	for i in range(target_size):
+		retained.append(slots[i])
+	for i in range(target_size, slots.size()):
+		var extra := slots[i]
+		if extra == null:
+			continue
+		var moved := _insert_into(retained, extra.item, extra.amount)
+		var rem := extra.amount - moved
+		if rem > 0:
+			overflow.append(Stack.new(extra.item, rem))
+	slots = retained
+	changed.emit()
+	return overflow
+
+
 ## 消耗指定数量的同 ID 物品。库存不足时不做任何扣减并返回 false。
 func try_consume(item_id: StringName, amount: int) -> bool:
 	if item_id == &"" or amount <= 0 or count_item(item_id) < amount:
@@ -96,13 +134,98 @@ func try_consume(item_id: StringName, amount: int) -> bool:
 		if stack.amount == 0:
 			slots[i] = null
 	changed.emit()
+	item_consumed.emit(item_id, amount)
 	return true
+
+
+## 清空并返回指定槽位的物品堆叠（不触发生产消耗事件，供基地垃圾桶销毁或同仓整理使用）。
+func clear_slot(slot_index: int) -> Stack:
+	if slot_index < 0 or slot_index >= slots.size():
+		return null
+	var removed := slots[slot_index]
+	if removed == null:
+		return null
+	slots[slot_index] = null
+	changed.emit()
+	return removed
+
+
+## 在同一库存内合并或交换两个槽位（不触发入库/消耗统计）。
+func move_or_swap_slot(from_index: int, to_index: int) -> bool:
+	if from_index == to_index or from_index < 0 or to_index < 0 or from_index >= slots.size() or to_index >= slots.size():
+		return false
+	var src := slots[from_index]
+	if src == null:
+		return false
+	var dst := slots[to_index]
+	if dst == null:
+		slots[to_index] = src
+		slots[from_index] = null
+		changed.emit()
+		return true
+	if dst.item.item_id == src.item.item_id:
+		var max_cap := maxi(1, dst.item.max_stack)
+		var space := maxi(0, max_cap - dst.amount)
+		if space > 0:
+			var moved := mini(space, src.amount)
+			dst.amount += moved
+			src.amount -= moved
+			if src.amount <= 0:
+				slots[from_index] = null
+			changed.emit()
+			return true
+	slots[to_index] = src
+	slots[from_index] = dst
+	changed.emit()
+	return true
+
+
+## 从指定槽位精确扣减指定件数（供按 Q 丢弃当前手持槽物品），成功则返回被扣除的 ItemDefinition。
+func try_consume_at(slot_index: int, amount: int = 1) -> ItemDefinition:
+	if amount <= 0 or slot_index < 0 or slot_index >= slots.size():
+		return null
+	var stack := slots[slot_index]
+	if stack == null or stack.amount < amount:
+		return null
+	var item := stack.item
+	stack.amount -= amount
+	if stack.amount <= 0:
+		slots[slot_index] = null
+	changed.emit()
+	return item
 
 
 ## 将物品栏导出为可存盘的普通数组，供 player.save 持久化。
 func serialize() -> Array:
+	return _serialize_slots(slots)
+
+
+## 在库存副本中扣掉一个建造材料，再尝试把替换下来的地板放回。实际库存等存档提交后才更新。
+func prepare_build_payment(item_id: StringName, refund: ItemDefinition) -> BuildPayment:
+	var payment := BuildPayment.new()
+	payment.slots = _clone_slots(slots)
+	if _consume_from_copy(payment.slots, item_id, 1) != 0:
+		return null
+	payment.used_item_id = item_id
+	payment.refund_item = refund
+	if refund != null:
+		payment.refund_as_drop = _insert_into(payment.slots, refund, 1) == 0
+	payment.serialized_slots = _serialize_slots(payment.slots)
+	return payment
+
+
+## 对观察者一次公布已落盘的完整变更，避免在返还地板前出现一个中间库存快照。
+func apply_build_payment(payment: BuildPayment) -> void:
+	slots = payment.slots
+	changed.emit()
+	item_consumed.emit(payment.used_item_id, 1)
+	if payment.refund_item != null and not payment.refund_as_drop:
+		item_inserted.emit(payment.refund_item.item_id, 1)
+
+
+static func _serialize_slots(source: Array[Stack]) -> Array:
 	var result: Array = []
-	for stack in slots:
+	for stack in source:
 		if stack == null:
 			result.append(null)
 		else:
@@ -182,10 +305,15 @@ static func try_craft_combined(
 		primary_copy = _clone_slots(primary_source.slots)
 	var secondary_copy: Array[Stack] = _clone_slots(secondary_source.slots)
 
+	var primary_used: Dictionary[StringName, int] = {}
 	for item_id in costs:
 		var needed := costs[item_id]
 		if primary_source != null:
-			needed = _consume_from_copy(primary_copy, item_id, needed)
+			var rem := _consume_from_copy(primary_copy, item_id, needed)
+			var taken := needed - rem
+			if taken > 0:
+				primary_used[item_id] = int(primary_used.get(item_id, 0)) + taken
+			needed = rem
 		if needed > 0:
 			needed = _consume_from_copy(secondary_copy, item_id, needed)
 		if needed > 0:
@@ -207,6 +335,8 @@ static func try_craft_combined(
 	if primary_source != null:
 		primary_source.slots = primary_copy
 		primary_source.changed.emit()
+		for used_id: StringName in primary_used:
+			primary_source.item_consumed.emit(used_id, primary_used[used_id])
 	if not target_same_as_primary:
 		secondary_source.slots = secondary_copy
 		secondary_source.changed.emit()

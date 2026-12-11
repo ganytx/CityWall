@@ -7,14 +7,19 @@ const DropSystem = preload("res://scenes/chunk_world/drop_system.gd")
 const BuildSystem = preload("res://scenes/chunk_world/build_system.gd")
 const PowerSystem = preload("res://scenes/chunk_world/power_system.gd")
 const LogisticsSystem = preload("res://scenes/chunk_world/logistics_system.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
+const FarmingSystem = preload("res://scenes/chunk_world/farming_system.gd")
+const FactorySystem = preload("res://scenes/chunk_world/factory_system.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
 const WOOD = preload("res://assets/items/wood.tres")
 const STONE = preload("res://assets/items/stone.tres")
 const COPPER = preload("res://assets/items/copper.tres")
+const TREE_SEED = preload("res://assets/items/tree_seed.tres")
 const PICKAXE = preload("res://assets/items/pickaxe.tres")
 const NaturalHealthBar = preload("res://scenes/chunk_world/natural_hit_effect.gd")
+const DamageState = preload("res://scenes/chunk_world/mining_damage_state.gd")
 const MiningParticles = preload("res://scenes/chunk_world/mining_particles.gd")
 const PlayerController = preload("res://scenes/player/player_controller.gd")
 const Hotbar = preload("res://scenes/hotbar/hotbar.gd")
@@ -39,11 +44,18 @@ var generator_health: int = 30
 var tesla_coil_health: int = 20
 var transporter_health: int = 15
 var relay_health: int = 20
+var sapling_health: int = 5
+var tree_farm_health: int = 25
+var sub_base_health: int = 40
+var bullet_factory_health: int = 35
+var brick_factory_health: int = 35
+var machine_gun_health: int = 35
 var copper_mine_health: int = 20
 var small_tree_wood: int = 5
 var large_tree_wood: int = 15
 var small_rock_stone: int = 3
 var large_rock_stone: int = 10
+var tree_seed_drop_chance: float = 0.30
 var tree_regeneration_delay: float = 3.0
 var tree_regeneration_rate: float = 1.0
 
@@ -58,6 +70,9 @@ var _drop_system: DropSystem
 var _build_system: BuildSystem
 var _power_system: PowerSystem
 var _logistics_system: LogisticsSystem
+var _territory_system: TerritorySystem
+var _farming_system: FarmingSystem
+var _factory_system: FactorySystem
 
 var _is_ready_fn: Callable
 var _is_ui_blocking_fn: Callable
@@ -72,6 +87,8 @@ var _cull_padding_fn: Callable
 var _canvas_transform_fn: Callable
 var _viewport_fn: Callable
 
+## 以绝对根格记录本局伤势。只有 _health_bars 跟随显示区块卸载，避免离开镜头就回满血。
+var _damage_states: Dictionary[Vector2i, DamageState] = {}
 var _health_bars: Dictionary[Vector2i, NaturalHealthBar] = {}
 var _mining_particles: Array[MiningParticles] = []
 var _mining_feedback_material := ShaderMaterial.new()
@@ -94,6 +111,9 @@ func configure(
 	build_system: BuildSystem,
 	power_system: PowerSystem,
 	logistics_system: LogisticsSystem,
+	territory_system: TerritorySystem,
+	farming_system: FarmingSystem,
+	factory_system: FactorySystem,
 	perspective_rate: float,
 	callbacks: Dictionary
 ) -> void:
@@ -108,6 +128,9 @@ func configure(
 	_build_system = build_system
 	_power_system = power_system
 	_logistics_system = logistics_system
+	_territory_system = territory_system
+	_farming_system = farming_system
+	_factory_system = factory_system
 
 	_is_ready_fn = callbacks["is_ready"]
 	_is_ui_blocking_fn = callbacks["is_ui_blocking"]
@@ -186,6 +209,20 @@ func get_structure_profile(structure_id: int) -> Dictionary:
 			return {"max_health": transporter_health, "tint": Color(0.78, 0.52, 0.30)}
 		BuildSystem.StructureId.RELAY:
 			return {"max_health": relay_health, "tint": Color(0.95, 0.76, 0.32)}
+		BuildSystem.StructureId.SAPLING:
+			return {"max_health": sapling_health, "tint": Color(0.45, 0.76, 0.35)}
+		BuildSystem.StructureId.TREE_FARM:
+			return {"max_health": tree_farm_health, "tint": Color(0.58, 0.45, 0.25)}
+		BuildSystem.StructureId.SUB_BASE:
+			return {"max_health": sub_base_health, "tint": Color(0.42, 0.86, 0.96)}
+		BuildSystem.StructureId.GROWN_TREE:
+			return {"max_health": small_tree_health, "tint": Color(0.69, 0.49, 0.29)}
+		BuildSystem.StructureId.BULLET_FACTORY:
+			return {"max_health": bullet_factory_health, "tint": Color(0.76, 0.62, 0.34)}
+		BuildSystem.StructureId.BRICK_FACTORY:
+			return {"max_health": brick_factory_health, "tint": Color(0.74, 0.42, 0.34)}
+		BuildSystem.StructureId.MACHINE_GUN:
+			return {"max_health": machine_gun_health, "tint": Color(0.46, 0.64, 0.82)}
 		_:
 			return {"max_health": stone_wall_health, "tint": Color(0.54, 0.57, 0.60)}
 
@@ -208,7 +245,8 @@ func handle_left_pressed(screen_position: Vector2) -> void:
 	var item := _hotbar.get_selected_item()
 	if _is_placeable_item(item):
 		if can_reach_cell(cell):
-			_try_place_at(cell, item)
+			if not _try_seed_farm_at(cell, item):
+				_try_place_at(cell, item)
 	else:
 		_try_start_swing(cell)
 
@@ -229,15 +267,37 @@ func can_reach_local_ground(local_ground: Vector2) -> bool:
 
 
 func sync_prop_wear_on_load(prop: WorldVisuals.PropView) -> void:
-	var health_bar: NaturalHealthBar = _health_bars.get(prop.placement.cells.position)
-	if health_bar != null:
-		_apply_mining_wear(prop.sprite, health_bar)
+	var damage: DamageState = _damage_states.get(prop.placement.cells.position)
+	if damage != null and damage.target_kind == TargetKind.NATURE and damage.target_id == prop.placement.kind:
+		_apply_mining_wear(prop.sprite, damage)
 
 
 func sync_structure_wear_on_load(view: BuildSystem.StructureView) -> void:
-	var health_bar: NaturalHealthBar = _health_bars.get(view.cell)
-	if health_bar != null:
-		_apply_mining_wear(view.sprite, health_bar)
+	var damage: DamageState = _damage_states.get(view.cell)
+	if damage != null and damage.target_kind == TargetKind.STRUCTURE and damage.target_id == view.structure_id:
+		_apply_mining_wear(view.sprite, damage)
+
+
+## 石墙受击时登记类型，拆除时清理。砖厂直接按逻辑坐标查询，远处的伤墙也能修，不触发读盘。
+func get_damaged_wall_cells() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for root: Vector2i in _damage_states:
+		var damage: DamageState = _damage_states[root]
+		if _is_damaged_wall(damage):
+			result.append(root)
+	return result
+
+
+## 只有实际恢复血量时返回 true，供砖厂扣除一块砖。若目标在镜头附近，同时更新画面。
+func repair_wall(cell: Vector2i, heal_amount: float) -> bool:
+	var damage: DamageState = _damage_states.get(cell)
+	if heal_amount <= 0.0 or not _is_damaged_wall(damage):
+		return false
+	var fully_repaired := damage.apply_heal(heal_amount)
+	_refresh_damage_view(cell, damage)
+	if fully_repaired:
+		_forget_damage(cell)
+	return true
 
 
 func advance(delta: float) -> void:
@@ -245,25 +305,12 @@ func advance(delta: float) -> void:
 		if _mining_particles[i].advance(delta):
 			_mining_particles[i].queue_free()
 			_mining_particles.remove_at(i)
-	for root: Vector2i in _health_bars.keys():
-		var health_bar := _health_bars[root]
-		var recovered := health_bar.advance(delta)
-		var prop: WorldVisuals.PropView = _active_chunk_prop_fn.call(root)
-		var structure := _build_system.get_structure_view(root)
-		var deposit := _build_system.get_deposit_view(root)
-		var floor_active := false
-		var deposit_active := deposit != null and deposit.kind == Generator.DepositKind.COPPER_ORE
-		if prop == null and structure == null and not deposit_active and _is_cell_active_fn.call(root):
-			floor_active = _build_system.get_cell_state(root)["floor_id"] != BuildSystem.FloorId.NONE
-		health_bar.visible = prop != null or structure != null or floor_active or deposit_active
-		if prop != null:
-			_apply_mining_wear(prop.sprite, health_bar)
-		elif structure != null:
-			_apply_mining_wear(structure.sprite, health_bar)
-		elif deposit_active:
-			_apply_mining_wear(deposit.sprite, health_bar)
-		if recovered or not health_bar.visible:
-			_remove_health_bar(root)
+	for root: Vector2i in _damage_states.keys():
+		var damage: DamageState = _damage_states[root]
+		damage.advance(delta)
+		_refresh_damage_view(root, damage)
+		if damage.get_health() >= float(damage.max_health):
+			_forget_damage(root)
 
 	_mining_held = _mining_held and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var viewport: Viewport = _viewport_fn.call()
@@ -277,10 +324,18 @@ func advance(delta: float) -> void:
 	var within_range := can_reach_cell(cell)
 	var item := _hotbar.get_selected_item()
 	if _is_placeable_item(item):
-		var can_place := within_range and _build_system.can_place_item_at(cell, item)
-		_draw_cursor_color(cell, Color(0.58, 0.96, 0.68, 0.95) if can_place else Color(0.95, 0.44, 0.40, 0.55))
-		if _mining_held and can_place:
-			_try_place_at(cell, item)
+		var seed_farm := _find_seedable_farm(cell, item)
+		if seed_farm != null:
+			var can_seed := within_range
+			_draw_cursor_rect(Rect2i(seed_farm.cell, seed_farm.size), Color(0.58, 0.96, 0.68, 0.95) if can_seed else Color(0.95, 0.44, 0.40, 0.55))
+			if _mining_held and can_seed:
+				_try_seed_farm_at(cell, item)
+		else:
+			var footprint := Rect2i(cell, _build_system.get_item_footprint_size(item))
+			var can_place := within_range and _build_system.can_place_item_at(cell, item)
+			_draw_cursor_rect(footprint, Color(0.58, 0.96, 0.68, 0.95) if can_place else Color(0.95, 0.44, 0.40, 0.55))
+			if _mining_held and can_place:
+				_try_place_at(cell, item)
 	else:
 		_draw_cursor_color(cell, Color(1, 1, 1, 0.94) if within_range else Color(0.68, 0.72, 0.75, 0.38))
 		if _mining_held and within_range:
@@ -302,40 +357,113 @@ func refresh_bounds() -> void:
 		WorldProjection.set_visual_bounds(particles, MiningParticles.BOUNDS, cull_padding)
 
 
+func get_prop_health(root: Vector2i, default_max: int) -> float:
+	return _get_target_health(root, TargetKind.NATURE, default_max)
+
+
+func get_structure_health(root: Vector2i, default_max: int) -> float:
+	return _get_target_health(root, TargetKind.STRUCTURE, default_max)
+
+
+func get_floor_health(cell: Vector2i) -> float:
+	return _get_target_health(cell, TargetKind.FLOOR, floor_health)
+
+
+func _get_target_health(root: Vector2i, kind: TargetKind, default_max: int) -> float:
+	var damage: DamageState = _damage_states.get(root)
+	return damage.get_health() if damage != null and damage.target_kind == kind else float(default_max)
+
+
+func _is_damaged_wall(damage: DamageState) -> bool:
+	return (damage != null and damage.target_kind == TargetKind.STRUCTURE
+		and damage.target_id == BuildSystem.StructureId.STONE_WALL
+		and damage.get_health() < float(damage.max_health))
+
+
 func format_target_debug(target_cell: Vector2i) -> String:
 	var prop: WorldVisuals.PropView = _active_prop_at_fn.call(target_cell)
 	if prop != null:
 		var profile := get_prop_profile(prop.placement.kind)
 		var maximum: int = profile["max_health"]
-		var health_bar: NaturalHealthBar = _health_bars.get(prop.placement.cells.position)
-		var health := health_bar.get_health() if health_bar != null else float(maximum)
+		var health := get_prop_health(prop.placement.cells.position, maximum)
 		return "\n目标格 %s   血量 %.1f/%d" % [target_cell, health, maximum]
 	var structure := _build_system.get_structure_view(target_cell)
 	if structure != null:
 		var profile := get_structure_profile(structure.structure_id)
 		var maximum: int = profile["max_health"]
+		var label := "树木" if structure.structure_id == BuildSystem.StructureId.GROWN_TREE else "建筑"
 		var item_def := BuildSystem.item_for_structure_id(structure.structure_id)
-		var label := item_def.display_name if item_def != null else "建筑"
-		var health_bar: NaturalHealthBar = _health_bars.get(target_cell)
-		var health := health_bar.get_health() if health_bar != null else float(maximum)
-		var power_info := _power_system.get_node_debug_text(target_cell)
-		var logistics_info := _logistics_system.get_node_debug_text(target_cell) if _logistics_system != null else ""
-		var extra := power_info if not power_info.is_empty() else logistics_info
-		var suffix := ("   " + extra) if not extra.is_empty() else ""
+		if item_def != null:
+			label = item_def.display_name
+		var health := get_structure_health(structure.cell, maximum)
+		var parts: Array[String] = []
+		var power_info := _power_system.get_node_debug_text(structure.cell)
+		if not power_info.is_empty():
+			parts.append(power_info)
+		var logistics_info := _logistics_system.get_node_debug_text(structure.cell) if _logistics_system != null else ""
+		if not logistics_info.is_empty():
+			parts.append(logistics_info)
+		if structure.structure_id == BuildSystem.StructureId.SAPLING and _farming_system != null:
+			var sap_info := _farming_system.get_sapling_debug_text(structure.cell)
+			if not sap_info.is_empty():
+				parts.append(sap_info)
+		elif structure.structure_id == BuildSystem.StructureId.TREE_FARM and _farming_system != null:
+			var farm_info := _farming_system.get_farm_debug_text(structure.cell)
+			if not farm_info.is_empty():
+				parts.append(farm_info)
+		elif structure.structure_id == BuildSystem.StructureId.SUB_BASE:
+			parts.append("分基地 · 领地 %d×%d 区块 · 仓库+5格" % [
+				_territory_system.territory_chunks_side if _territory_system != null else 3,
+				_territory_system.territory_chunks_side if _territory_system != null else 3,
+			])
+		if _factory_system != null:
+			var f_info := _factory_system.get_debug_text(structure.cell)
+			if not f_info.is_empty():
+				parts.append(f_info)
+		var suffix := ("   " + " · ".join(parts)) if not parts.is_empty() else ""
 		return "\n目标格 %s   %s %.1f/%d%s" % [target_cell, label, health, maximum, suffix]
 	var state := _build_system.get_cell_state(target_cell)
 	if state["floor_id"] != BuildSystem.FloorId.NONE:
 		var floor_item := BuildSystem.item_for_floor_id(state["floor_id"])
 		var label := floor_item.display_name if floor_item != null else "地板"
-		var health_bar: NaturalHealthBar = _health_bars.get(target_cell)
-		var health := health_bar.get_health() if health_bar != null else float(floor_health)
+		var health := get_floor_health(target_cell)
 		return "\n目标格 %s   %s %.1f/%d" % [target_cell, label, health, floor_health]
 	var deposit := _build_system.get_deposit_view(target_cell)
 	if deposit != null:
 		if deposit.kind == Generator.DepositKind.COPPER_ORE:
-			return "\n目标格 %s   铜矿脉（无限开采，可手挖或放置初级开采器）" % target_cell
+			return "\n目标格 %s   铜矿脉（开采器 2/3石 1/3铜；手挖必出铜）" % target_cell
 		return "\n目标格 %s   蓝水晶（无限能源，可在其上放置发电机）" % target_cell
+	if _territory_system != null and not _territory_system.is_rect_in_territory(Rect2i(target_cell, Vector2i.ONE)):
+		return "\n目标格 %s   领地外（仅可建分基地、开采机、物流与电力装置）" % target_cell
+	var held := _hotbar.get_selected_item()
+	var held_sid := BuildSystem.structure_id_for_item(held)
+	if held_sid == BuildSystem.StructureId.SUB_BASE:
+		var c_state := _build_system.get_cell_state(target_cell)
+		if c_state["floor_id"] == BuildSystem.FloorId.NONE:
+			return "\n目标格 %s   分基地需先铺设 1 格地板" % target_cell
+	if BuildSystem.is_factory_structure(held_sid):
+		var fp := Rect2i(target_cell, Vector2i(2, 2))
+		if _territory_system != null and not _territory_system.is_rect_in_factory_zone(fp):
+			return "\n目标格 %s   超出基地工厂区（需位于主/分基地周边 %d×%d 区块内）" % [
+				target_cell, _territory_system.factory_chunks_side, _territory_system.factory_chunks_side
+			]
+		if not _build_system.has_full_floor_pad(BuildSystem.factory_floor_pad_rect(target_cell)):
+			return "\n目标格 %s   缺少 4×4 地板（工厂需建于 4×4 已铺地板中心）" % target_cell
 	return ""
+
+
+## 当玩家手持 2×2 工厂时，返回需要预览 4×4 地板外框的格坐标及铺设就绪状态。
+func get_factory_pad_preview() -> Dictionary:
+	if not _interaction_cursor.visible:
+		return {"visible": false}
+	var item := _hotbar.get_selected_item()
+	var sid := BuildSystem.structure_id_for_item(item)
+	if not BuildSystem.is_factory_structure(sid):
+		return {"visible": false}
+	var viewport: Viewport = _viewport_fn.call()
+	var cell: Vector2i = _world_cell_at_screen_fn.call(viewport.get_mouse_position())
+	var valid_pad := _build_system.has_full_floor_pad(BuildSystem.factory_floor_pad_rect(cell))
+	return {"visible": true, "root": cell, "valid_pad": valid_pad}
 
 
 func _is_placeable_item(item: ItemDefinition) -> bool:
@@ -347,11 +475,47 @@ func _is_placeable_item(item: ItemDefinition) -> bool:
 
 func _try_place_at(cell: Vector2i, item: ItemDefinition) -> void:
 	if _build_system.try_place_item(cell, item):
-		_remove_health_bar(cell)
+		# 建造会清草或更换原地板。多格建筑的每个占格都要清除旧目标的伤势。
+		var footprint := Rect2i(cell, _build_system.get_item_footprint_size(item))
+		for y in range(footprint.position.y, footprint.end.y):
+			for x in range(footprint.position.x, footprint.end.x):
+				var occupied := Vector2i(x, y)
+				var damage: DamageState = _damage_states.get(occupied)
+				if damage != null and damage.target_kind == TargetKind.COPPER_DEPOSIT:
+					# 开采器覆盖矿脉后，矿脉的贴图仍复用。清掉色斑，避免拆机时露出已清除的伤势。
+					var deposit := _build_system.get_deposit_view(occupied)
+					if deposit != null:
+						deposit.sprite.set_instance_shader_parameter("mining_wear", Vector4.ZERO)
+				_forget_damage(occupied)
 		var player_cell: Vector2i = _world_cell_at_view_fn.call(_player.position)
 		_player.play_use(Vector2(cell - player_cell))
 		_hit_pending = false
 		_swing_target_kind = TargetKind.NONE
+
+
+func _find_seedable_farm(cell: Vector2i, item: ItemDefinition) -> BuildSystem.StructureView:
+	if item == null or item.item_id != TREE_SEED.item_id or _farming_system == null:
+		return null
+	var view := _build_system.get_structure_view(cell)
+	if view != null and view.structure_id == BuildSystem.StructureId.TREE_FARM and not _farming_system.is_farm_seeded(view.cell):
+		return view
+	return null
+
+
+func _try_seed_farm_at(cell: Vector2i, item: ItemDefinition) -> bool:
+	var farm_view := _find_seedable_farm(cell, item)
+	if farm_view == null:
+		return false
+	if _hotbar.inventory.count_item(TREE_SEED.item_id) < 1:
+		return false
+	if not _farming_system.seed_tree_farm(farm_view.cell):
+		return false
+	_hotbar.inventory.try_consume(TREE_SEED.item_id, 1)
+	var player_cell: Vector2i = _world_cell_at_view_fn.call(_player.position)
+	_player.play_use(Vector2(cell - player_cell))
+	_hit_pending = false
+	_swing_target_kind = TargetKind.NONE
+	return true
 
 
 func _resolve_mine_target(cell: Vector2i) -> Dictionary:
@@ -360,9 +524,9 @@ func _resolve_mine_target(cell: Vector2i) -> Dictionary:
 		return {"kind": TargetKind.NATURE, "root": prop.placement.cells.position}
 	var structure := _build_system.get_structure_view(cell)
 	if structure != null:
-		return {"kind": TargetKind.STRUCTURE, "root": cell}
+		return {"kind": TargetKind.STRUCTURE, "root": structure.cell}
 	var state := _build_system.get_cell_state(cell)
-	if state["floor_id"] != BuildSystem.FloorId.NONE:
+	if state["floor_id"] != BuildSystem.FloorId.NONE and not BuildSystem.is_protected_floor(cell):
 		return {"kind": TargetKind.FLOOR, "root": cell}
 	var deposit := _build_system.get_deposit_view(cell)
 	if deposit != null and deposit.kind == Generator.DepositKind.COPPER_ORE:
@@ -408,6 +572,8 @@ func _on_use_impact() -> void:
 			profile["max_health"],
 			profile["regen_rate"],
 			profile["tint"],
+			TargetKind.NATURE,
+			placement.kind,
 			func() -> bool:
 				if not _commit_removal_fn.call(prop):
 					return false
@@ -415,30 +581,39 @@ func _on_use_impact() -> void:
 				var drop_amount: int = profile["drop_amount"]
 				if drop_item != null and drop_amount > 0:
 					_drop_system.spawn_drop(_swing_cell, drop_item, drop_amount)
+				if placement.kind == Layout.Kind.SMALL_TREE or placement.kind == Layout.Kind.LARGE_TREE:
+					if randf() < tree_seed_drop_chance:
+						_drop_system.spawn_drop(_swing_cell, TREE_SEED as ItemDefinition, 1)
 				return true
 		)
 	elif target_kind == TargetKind.STRUCTURE:
 		var structure := _build_system.get_structure_view(_swing_cell)
-		if structure == null:
+		if structure == null or structure.cell != _swing_root:
 			return
-		var placement := Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(_swing_cell, Vector2i.ONE), 0)
+		var placement := Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(structure.cell, structure.size), 0)
 		var profile := get_structure_profile(structure.structure_id)
-		var dropped_item := BuildSystem.item_for_structure_id(structure.structure_id)
+		var sid := structure.structure_id
+		var dropped_item := (WOOD as ItemDefinition) if sid == BuildSystem.StructureId.GROWN_TREE else BuildSystem.item_for_structure_id(sid)
+		var drop_count := small_tree_wood if sid == BuildSystem.StructureId.GROWN_TREE else 1
 		_apply_mine_damage(
 			placement,
 			structure.sprite,
 			profile["max_health"],
 			0.0,
 			profile["tint"],
+			TargetKind.STRUCTURE,
+			sid,
 			func() -> bool:
 				if not _build_system.remove_structure(_swing_cell):
 					return false
-				if dropped_item != null:
-					_drop_system.spawn_drop(_swing_cell, dropped_item, 1)
+				if dropped_item != null and drop_count > 0:
+					_drop_system.spawn_drop(_swing_cell, dropped_item, drop_count)
+				if sid == BuildSystem.StructureId.GROWN_TREE and randf() < tree_seed_drop_chance:
+					_drop_system.spawn_drop(_swing_cell, TREE_SEED as ItemDefinition, 1)
 				return true
 		)
 	elif target_kind == TargetKind.FLOOR:
-		if _build_system.get_structure_view(_swing_cell) != null:
+		if _build_system.get_structure_view(_swing_cell) != null or BuildSystem.is_protected_floor(_swing_cell):
 			return
 		var state := _build_system.get_cell_state(_swing_cell)
 		var floor_id: int = state["floor_id"]
@@ -453,6 +628,8 @@ func _on_use_impact() -> void:
 			floor_health,
 			0.0,
 			tint,
+			TargetKind.FLOOR,
+			floor_id,
 			func() -> bool:
 				if not _build_system.remove_floor(_swing_cell):
 					return false
@@ -473,6 +650,8 @@ func _on_use_impact() -> void:
 			copper_mine_health,
 			0.0,
 			Color(0.86, 0.49, 0.25),
+			TargetKind.COPPER_DEPOSIT,
+			deposit.kind,
 			func() -> bool:
 				# 铜矿脉无穷无尽：每挖满一轮掉落 1 个铜矿并重置表面色斑，不删除矿脉节点。
 				deposit.sprite.set_instance_shader_parameter("mining_wear", Vector4.ZERO)
@@ -487,39 +666,99 @@ func _apply_mine_damage(
 	maximum: int,
 	regen_rate: float,
 	tint: Color,
+	target_kind: TargetKind,
+	target_id: int,
 	on_destroy: Callable
 ) -> void:
-	var health_bar: NaturalHealthBar = _health_bars.get(_swing_root)
-	var health := health_bar.get_health() if health_bar != null else float(maximum)
+	var damage: DamageState = _damage_states.get(_swing_root)
+	if damage != null and (damage.target_kind != target_kind or damage.target_id != target_id):
+		# 同坐标可能已换了目标，例如手种的树苗原地长成。新目标应从自己的最大血量开始。
+		_forget_damage(_swing_root)
+		damage = null
+	var health := damage.get_health() if damage != null else float(maximum)
 	if health <= pickaxe_damage:
 		if not on_destroy.call():
 			_mining_held = false
 			return
-		_remove_health_bar(_swing_root)
+		_forget_damage(_swing_root)
 		_emit_mining_particles(placement, _swing_cell, tint, true)
 		return
-	if health_bar == null:
-		health_bar = NaturalHealthBar.new(placement, maximum, tree_regeneration_delay, regen_rate)
-		health_bar.material = _mining_feedback_material
-		health_bar.z_index = 1
-		_objects_layer.add_child(health_bar)
-		_health_bars[_swing_root] = health_bar
-		_position_health_bar(health_bar)
-	health_bar.apply_hit(pickaxe_damage, _swing_cell)
+	if damage == null:
+		damage = DamageState.new(placement, target_kind, target_id, maximum, tree_regeneration_delay, regen_rate)
+		_damage_states[_swing_root] = damage
+	damage.apply_hit(pickaxe_damage, _swing_cell)
+	_update_health_bar(_swing_root, damage)
 	if wear_sprite != null:
-		_apply_mining_wear(wear_sprite, health_bar)
+		_apply_mining_wear(wear_sprite, damage)
 	_emit_mining_particles(placement, _swing_cell, tint, false)
 
 
 func _draw_cursor_color(cell: Vector2i, cursor_color: Color) -> void:
-	var start: Vector2 = _local_ground_fn.call(cell)
-	var corners := PackedVector2Array([start, start + Vector2(CELL_SIZE, 0),
-		start + Vector2(CELL_SIZE, CELL_SIZE), start + Vector2(0, CELL_SIZE)])
+	_draw_cursor_rect(Rect2i(cell, Vector2i.ONE), cursor_color)
+
+
+func _draw_cursor_rect(footprint: Rect2i, cursor_color: Color) -> void:
+	var start: Vector2 = _local_ground_fn.call(footprint.position)
+	var extent := Vector2(footprint.size) * CELL_SIZE
+	var corners := PackedVector2Array([
+		start,
+		start + Vector2(extent.x, 0.0),
+		start + extent,
+		start + Vector2(0.0, extent.y),
+	])
 	var canvas: Transform2D = _canvas_transform_fn.call()
 	for i in range(corners.size()):
 		corners[i] = canvas * _projection.project_drawn(_projection.ground_to_view(corners[i]))
 	_interaction_cursor.points = corners
 	_interaction_cursor.default_color = cursor_color
+
+
+## 从已加载的场景对象更新血条和色斑。只有根区块活跃时才查画面，远处伤势独立保留。
+func _refresh_damage_view(root: Vector2i, damage: DamageState) -> void:
+	if not _is_cell_active_fn.call(root):
+		_remove_health_bar(root)
+		return
+	var sprite: Sprite2D
+	var target_exists := false
+	match damage.target_kind:
+		TargetKind.NATURE:
+			var prop: WorldVisuals.PropView = _active_chunk_prop_fn.call(root)
+			target_exists = prop != null and prop.placement.kind == damage.target_id
+			if target_exists:
+				sprite = prop.sprite
+		TargetKind.STRUCTURE:
+			var structure := _build_system.get_root_structure_view(root)
+			target_exists = structure != null and structure.structure_id == damage.target_id
+			if target_exists:
+				sprite = structure.sprite
+		TargetKind.FLOOR:
+			var floor_state := _build_system.get_cell_state(root)
+			target_exists = int(floor_state["floor_id"]) == damage.target_id
+		TargetKind.COPPER_DEPOSIT:
+			var deposit := _build_system.get_deposit_view(root)
+			target_exists = deposit != null and deposit.kind == damage.target_id
+			if target_exists:
+				sprite = deposit.sprite
+	if not target_exists:
+		# 只有对应根区块的画面已就绪，才能判定原目标已被替换或移除。
+		_forget_damage(root)
+		return
+	if sprite != null:
+		_apply_mining_wear(sprite, damage)
+	if damage.get_health() < float(damage.max_health):
+		_update_health_bar(root, damage)
+
+
+func _update_health_bar(root: Vector2i, damage: DamageState) -> void:
+	var health_bar: NaturalHealthBar = _health_bars.get(root)
+	if health_bar == null:
+		health_bar = NaturalHealthBar.new(damage.placement)
+		health_bar.material = _mining_feedback_material
+		health_bar.z_index = 1
+		_objects_layer.add_child(health_bar)
+		_health_bars[root] = health_bar
+		_position_health_bar(health_bar)
+	health_bar.set_health_fraction(damage.get_health() / float(damage.max_health))
 
 
 func _position_health_bar(health_bar: NaturalHealthBar) -> void:
@@ -536,10 +775,15 @@ func _remove_health_bar(root: Vector2i) -> void:
 		health_bar.queue_free()
 
 
-func _apply_mining_wear(sprite: Sprite2D, health_bar: NaturalHealthBar) -> void:
-	var wear := health_bar.get_wear()
+func _forget_damage(root: Vector2i) -> void:
+	_damage_states.erase(root)
+	_remove_health_bar(root)
+
+
+func _apply_mining_wear(sprite: Sprite2D, damage: DamageState) -> void:
+	var wear := damage.get_wear()
 	if sprite.get_instance_shader_parameter("mining_wear") != wear:
-		sprite.set_instance_shader_parameter("mining_anchors", NaturalHealthBar.hit_anchors(health_bar.placement.cells))
+		sprite.set_instance_shader_parameter("mining_anchors", NaturalHealthBar.hit_anchors(damage.placement.cells))
 		sprite.set_instance_shader_parameter("mining_wear", wear)
 
 

@@ -4,6 +4,10 @@ extends CenterContainer
 
 const Inventory = preload("res://scenes/items/item_inventory.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
+const ItemRegistry = preload("res://scenes/items/item_registry.gd")
+const ProductionStatsSystem = preload("res://scenes/chunk_world/production_stats_system.gd")
+const SlotButton = preload("res://scenes/chunk_world/inventory_slot_button.gd")
+const TrashDropZone = preload("res://scenes/chunk_world/trash_drop_zone.gd")
 const WOOD = preload("res://assets/items/wood.tres")
 const STONE = preload("res://assets/items/stone.tres")
 const COPPER = preload("res://assets/items/copper.tres")
@@ -12,6 +16,11 @@ const GENERATOR = preload("res://assets/items/generator.tres")
 const TESLA_COIL = preload("res://assets/items/tesla_coil.tres")
 const ITEM_TRANSPORTER = preload("res://assets/items/item_transporter.tres")
 const LOGISTICS_RELAY = preload("res://assets/items/logistics_relay.tres")
+const TREE_FARM = preload("res://assets/items/tree_farm.tres")
+const SUB_BASE = preload("res://assets/items/sub_base.tres")
+const BULLET_FACTORY = preload("res://assets/items/bullet_factory.tres")
+const BRICK_FACTORY = preload("res://assets/items/brick_factory.tres")
+const MACHINE_GUN = preload("res://assets/items/machine_gun.tres")
 const STONE_WALL = preload("res://assets/items/stone_wall.tres")
 const WOOD_FLOOR = preload("res://assets/items/wood_floor.tres")
 const STONE_FLOOR = preload("res://assets/items/stone_floor.tres")
@@ -28,6 +37,16 @@ const STONE_FLOOR = preload("res://assets/items/stone_floor.tres")
 @export_range(1, 99, 1) var transporter_copper_cost: int = 2
 @export_range(1, 99, 1) var relay_wood_cost: int = 5
 @export_range(1, 99, 1) var relay_copper_cost: int = 5
+@export_range(1, 99, 1) var tree_farm_wood_cost: int = 10
+@export_range(1, 99, 1) var tree_farm_stone_cost: int = 10
+@export_range(1, 99, 1) var sub_base_wood_cost: int = 40
+@export_range(1, 99, 1) var sub_base_copper_cost: int = 40
+@export_range(1, 99, 1) var bullet_factory_stone_cost: int = 20
+@export_range(1, 99, 1) var bullet_factory_copper_cost: int = 15
+@export_range(1, 99, 1) var brick_factory_stone_cost: int = 25
+@export_range(1, 99, 1) var brick_factory_copper_cost: int = 10
+@export_range(1, 99, 1) var machine_gun_stone_cost: int = 10
+@export_range(1, 99, 1) var machine_gun_copper_cost: int = 12
 @export_range(1, 99, 1) var stone_wall_cost: int = 4
 @export_range(1, 99, 1) var wood_floor_cost: int = 1
 @export_range(1, 99, 1) var stone_floor_cost: int = 1
@@ -77,6 +96,7 @@ class SlotWidget:
 
 @onready var _tab_craft: Button = $Card/Content/Header/TabCraft
 @onready var _tab_storage: Button = $Card/Content/Header/TabStorage
+@onready var _tab_stats: Button = $Card/Content/Header/TabStats
 @onready var _close: Button = $Card/Content/Header/Close
 @onready var _craft_body: HBoxContainer = $Card/Content/Body
 @onready var _recipe_list: VBoxContainer = $Card/Content/Body/ListPanel/Scroll/RecipeList
@@ -88,16 +108,23 @@ class SlotWidget:
 @onready var _craft: Button = $Card/Content/Body/DetailPanel/DetailBox/Craft
 @onready var _storage_page: VBoxContainer = $Card/Content/StoragePage
 @onready var _deposit_all: Button = $Card/Content/StoragePage/StorageTop/DepositAll
-@onready var _storage_grid: GridContainer = $Card/Content/StoragePage/StoragePanel/StorageGrid
-@onready var _bag_grid: GridContainer = $Card/Content/StoragePage/BagGrid
+@onready var _storage_grid: GridContainer = $Card/Content/StoragePage/StoragePanel/StorageScroll/StorageGrid
+@onready var _bag_grid: GridContainer = $Card/Content/StoragePage/BagRow/BagGrid
+@onready var _trash_zone: TrashDropZone = $Card/Content/StoragePage/BagRow/TrashZone
 @onready var _storage_status: Label = $Card/Content/StoragePage/StorageStatus
+@onready var _stats_page: VBoxContainer = $Card/Content/StatsPage
+@onready var _stats_summary: Label = $Card/Content/StatsPage/StatsTop/StatsSummary
+@onready var _stats_list: VBoxContainer = $Card/Content/StatsPage/StatsPanel/StatsScroll/StatsList
+@onready var _stats_empty: Label = $Card/Content/StatsPage/StatsEmpty
 
 var _inventory: Inventory
 var _base_inventory: Inventory
+var _production_stats: ProductionStatsSystem
 var _can_craft_here: Callable
 var _recipes: Array[Recipe] = []
 var _selected_index: int = 0
 var _active_tab: int = 0
+var _stats_refresh_timer: float = 0.0
 var _row_buttons: Array[Button] = []
 var _row_badges: Array[Label] = []
 var _storage_widgets: Array[SlotWidget] = []
@@ -110,7 +137,7 @@ func _ready() -> void:
 			[Ingredient.new(STONE as ItemDefinition, stone_cost), Ingredient.new(WOOD as ItemDefinition, wood_cost)],
 			EXTRACTOR as ItemDefinition,
 			output_amount,
-			"需建于铜矿脉 · 通电自动采铜"
+			"需建于铜矿脉 · 2/3石 1/3铜"
 		),
 		Recipe.new(
 			[Ingredient.new(COPPER as ItemDefinition, generator_copper_cost), Ingredient.new(STONE as ItemDefinition, generator_stone_cost), Ingredient.new(WOOD as ItemDefinition, generator_wood_cost)],
@@ -134,7 +161,37 @@ func _ready() -> void:
 			[Ingredient.new(WOOD as ItemDefinition, relay_wood_cost), Ingredient.new(COPPER as ItemDefinition, relay_copper_cost)],
 			LOGISTICS_RELAY as ItemDefinition,
 			1,
-			"直连≤5格 · 4向加粗输出 · 容量20"
+			"直连≤5格 · 4向加粗红线输出 · 容量20"
+		),
+		Recipe.new(
+			[Ingredient.new(WOOD as ItemDefinition, tree_farm_wood_cost), Ingredient.new(STONE as ItemDefinition, tree_farm_stone_cost)],
+			TREE_FARM as ItemDefinition,
+			1,
+			"2×2 占地 · 通电并投种后自动砍种"
+		),
+		Recipe.new(
+			[Ingredient.new(WOOD as ItemDefinition, sub_base_wood_cost), Ingredient.new(COPPER as ItemDefinition, sub_base_copper_cost)],
+			SUB_BASE as ItemDefinition,
+			1,
+			"需铺1格地板 · 领地+3×3区块 · 仓+5格"
+		),
+		Recipe.new(
+			[Ingredient.new(STONE as ItemDefinition, bullet_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, bullet_factory_copper_cost)],
+			BULLET_FACTORY as ItemDefinition,
+			1,
+			"2×2 需4×4地板 · 耗基地铜产子弹"
+		),
+		Recipe.new(
+			[Ingredient.new(STONE as ItemDefinition, brick_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, brick_factory_copper_cost)],
+			BRICK_FACTORY as ItemDefinition,
+			1,
+			"2×2 需4×4地板 · 耗基地石产砖修墙"
+		),
+		Recipe.new(
+			[Ingredient.new(STONE as ItemDefinition, machine_gun_stone_cost), Ingredient.new(COPPER as ItemDefinition, machine_gun_copper_cost)],
+			MACHINE_GUN as ItemDefinition,
+			1,
+			"弹容 10 · 由子弹工厂蓝线自动装填"
 		),
 		Recipe.new(
 			[Ingredient.new(STONE as ItemDefinition, stone_wall_cost)],
@@ -156,24 +213,43 @@ func _ready() -> void:
 		),
 	])
 	_build_recipe_rows()
-	_build_slot_grid(_storage_grid, 30, _storage_widgets, _on_storage_slot_pressed)
-	_build_slot_grid(_bag_grid, 9, _bag_widgets, _on_bag_slot_pressed)
+	_build_slot_grid(_storage_grid, 30, _storage_widgets, "base", _on_storage_slot_pressed)
+	_build_slot_grid(_bag_grid, 10, _bag_widgets, "bag", _on_bag_slot_pressed)
 	_tab_craft.pressed.connect(_switch_tab.bind(0))
 	_tab_storage.pressed.connect(_switch_tab.bind(1))
+	_tab_stats.pressed.connect(_switch_tab.bind(2))
+	_trash_zone.item_dropped.connect(_on_trash_dropped)
 	_deposit_all.pressed.connect(_on_deposit_all_pressed)
 	_craft.pressed.connect(_craft_pressed)
 	_close.pressed.connect(hide)
 	_switch_tab(0)
 
 
-func configure(inventory: Inventory, base_inventory: Inventory, reach_check: Callable) -> void:
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	if _can_craft_here.is_valid() and not _can_craft_here.call():
+		hide()
+		return
+	if _active_tab != 2:
+		return
+	_stats_refresh_timer -= delta
+	if _stats_refresh_timer <= 0.0:
+		_stats_refresh_timer = 0.5
+		_refresh_stats_view()
+
+
+func configure(inventory: Inventory, base_inventory: Inventory, reach_check: Callable, production_stats: ProductionStatsSystem = null) -> void:
 	_inventory = inventory
 	_base_inventory = base_inventory
+	_production_stats = production_stats
 	_can_craft_here = reach_check
 	if not inventory.changed.is_connected(_on_inventory_changed):
 		inventory.changed.connect(_on_inventory_changed)
 	if base_inventory != null and not base_inventory.changed.is_connected(_on_inventory_changed):
 		base_inventory.changed.connect(_on_inventory_changed)
+	if _production_stats != null and not _production_stats.stats_changed.is_connected(_on_stats_changed):
+		_production_stats.stats_changed.connect(_on_stats_changed)
 
 
 func open_panel() -> void:
@@ -187,6 +263,8 @@ func _switch_tab(tab_index: int) -> void:
 	_active_tab = tab_index
 	_craft_body.visible = tab_index == 0
 	_storage_page.visible = tab_index == 1
+	_stats_page.visible = tab_index == 2
+	_stats_refresh_timer = 0.5
 	_status.text = ""
 	_storage_status.text = ""
 	_refresh_all()
@@ -242,10 +320,14 @@ func _build_recipe_rows() -> void:
 		_row_badges.append(badge)
 
 
-func _build_slot_grid(grid: GridContainer, count: int, out_widgets: Array[SlotWidget], on_click: Callable) -> void:
+func _build_slot_grid(grid: GridContainer, count: int, out_widgets: Array[SlotWidget], source_kind: String, on_click: Callable) -> void:
 	for i in range(count):
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(34, 26)
+		var button := SlotButton.new()
+		button.source_kind = source_kind
+		button.slot_index = i
+		button.get_stack_fn = _get_slot_stack
+		button.drop_slot_fn = _on_slot_drag_dropped
+		button.custom_minimum_size = Vector2(32, 26)
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(on_click.bind(i))
 		_apply_button_styles(button, row_normal_style, row_hover_style)
@@ -300,16 +382,24 @@ func _on_inventory_changed() -> void:
 		_refresh_all()
 
 
+func _on_stats_changed() -> void:
+	if visible and _active_tab == 2:
+		_refresh_stats_view()
+
+
 func _refresh_all() -> void:
 	var used := _base_inventory.used_slot_count() if _base_inventory != null else 0
 	var total := _base_inventory.slots.size() if _base_inventory != null else 30
 	_tab_storage.text = "基地仓库 (%d/%d)" % [used, total]
 	_apply_button_styles(_tab_craft, row_selected_style if _active_tab == 0 else row_normal_style, row_hover_style)
 	_apply_button_styles(_tab_storage, row_selected_style if _active_tab == 1 else row_normal_style, row_hover_style)
+	_apply_button_styles(_tab_stats, row_selected_style if _active_tab == 2 else row_normal_style, row_hover_style)
 	_apply_button_styles(_deposit_all, craft_ready_style, craft_ready_hover_style)
 	_refresh_row_styles()
 	_refresh_selected_view()
 	_refresh_storage_view()
+	if _active_tab == 2:
+		_refresh_stats_view()
 
 
 func _refresh_row_styles() -> void:
@@ -383,8 +473,160 @@ func _refresh_selected_view() -> void:
 
 
 func _refresh_storage_view() -> void:
+	if _base_inventory != null and _storage_widgets.size() != _base_inventory.slots.size():
+		for child in _storage_grid.get_children():
+			_storage_grid.remove_child(child)
+			child.queue_free()
+		_storage_widgets.clear()
+		_build_slot_grid(_storage_grid, _base_inventory.slots.size(), _storage_widgets, "base", _on_storage_slot_pressed)
+	if _inventory != null and _bag_widgets.size() != _inventory.slots.size():
+		for child in _bag_grid.get_children():
+			_bag_grid.remove_child(child)
+			child.queue_free()
+		_bag_widgets.clear()
+		_build_slot_grid(_bag_grid, _inventory.slots.size(), _bag_widgets, "bag", _on_bag_slot_pressed)
 	_sync_widgets(_base_inventory, _storage_widgets)
 	_sync_widgets(_inventory, _bag_widgets)
+
+
+func _refresh_stats_view() -> void:
+	for child in _stats_list.get_children():
+		_stats_list.remove_child(child)
+		child.queue_free()
+	if _production_stats == null:
+		_stats_summary.text = "产量统计未启用"
+		_stats_empty.visible = true
+		return
+	var snap := _production_stats.get_snapshot()
+	var total_in_sum: int = int(snap["total_in"])
+	var in_min_sum: int = int(snap["in_per_min"])
+	var out_min_sum: int = int(snap["out_per_min"])
+	var net_sum := in_min_sum - out_min_sum
+	var net_prefix := "+" if net_sum >= 0 else ""
+	_stats_summary.text = "总入库 %d · 进入 +%d/分 · 消耗 -%d/分 · 净 %s%d/分" % [
+		total_in_sum, in_min_sum, out_min_sum, net_prefix, net_sum
+	]
+	var rows: Array = snap["rows"]
+	_stats_empty.visible = rows.is_empty()
+	for row_v: Variant in rows:
+		if not row_v is Dictionary:
+			continue
+		var entry := row_v as Dictionary
+		var item_id: StringName = entry["item_id"]
+		var item_def := ItemRegistry.get_item(item_id)
+		var row_box := HBoxContainer.new()
+		row_box.custom_minimum_size = Vector2(0, 22)
+		row_box.add_theme_constant_override("separation", 6)
+		_stats_list.add_child(row_box)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.custom_minimum_size = Vector2(18, 18)
+		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.texture = item_def.icon if item_def != null else null
+		row_box.add_child(icon_rect)
+
+		var name_lbl := Label.new()
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 11)
+		name_lbl.add_theme_color_override("font_color", Color(0.95, 0.91, 0.80))
+		name_lbl.text = item_def.display_name if item_def != null else String(item_id)
+		row_box.add_child(name_lbl)
+
+		var tot_lbl := Label.new()
+		tot_lbl.custom_minimum_size = Vector2(62, 0)
+		tot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		tot_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tot_lbl.add_theme_font_size_override("font_size", 11)
+		tot_lbl.add_theme_color_override("font_color", Color(0.92, 0.90, 0.82))
+		tot_lbl.text = str(int(entry["total_in"]))
+		row_box.add_child(tot_lbl)
+
+		var in_min := int(entry["in_per_min"])
+		var in_lbl := Label.new()
+		in_lbl.custom_minimum_size = Vector2(58, 0)
+		in_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		in_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		in_lbl.add_theme_font_size_override("font_size", 11)
+		in_lbl.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64) if in_min > 0 else Color(0.52, 0.58, 0.58))
+		in_lbl.text = "+%d/分" % in_min
+		row_box.add_child(in_lbl)
+
+		var out_min := int(entry["out_per_min"])
+		var out_lbl := Label.new()
+		out_lbl.custom_minimum_size = Vector2(58, 0)
+		out_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		out_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		out_lbl.add_theme_font_size_override("font_size", 11)
+		out_lbl.add_theme_color_override("font_color", Color(0.94, 0.56, 0.48) if out_min > 0 else Color(0.52, 0.58, 0.58))
+		out_lbl.text = "-%d/分" % out_min
+		row_box.add_child(out_lbl)
+
+		var net_min := int(entry["net_per_min"])
+		var net_lbl := Label.new()
+		net_lbl.custom_minimum_size = Vector2(54, 0)
+		net_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		net_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		net_lbl.add_theme_font_size_override("font_size", 11)
+		var net_c := Color(0.58, 0.90, 0.68) if net_min > 0 else (Color(0.94, 0.54, 0.46) if net_min < 0 else Color(0.68, 0.74, 0.72))
+		net_lbl.add_theme_color_override("font_color", net_c)
+		net_lbl.text = ("%+d/分" % net_min) if net_min != 0 else "0/分"
+		row_box.add_child(net_lbl)
+
+
+func _get_slot_stack(source_kind: String, slot_index: int) -> Inventory.Stack:
+	var inv := _base_inventory if source_kind == "base" else _inventory
+	if inv == null or slot_index < 0 or slot_index >= inv.slots.size():
+		return null
+	return inv.slots[slot_index]
+
+
+func _on_slot_drag_dropped(from_source: String, from_idx: int, to_source: String, to_idx: int) -> void:
+	if not _can_craft_here.call():
+		hide()
+		return
+	if _base_inventory == null or _inventory == null:
+		return
+	if from_source == to_source:
+		var inv := _base_inventory if from_source == "base" else _inventory
+		if inv.move_or_swap_slot(from_idx, to_idx):
+			_refresh_all()
+		return
+	if from_source == "bag" and to_source == "base":
+		var moved := _inventory.transfer_slot_to(from_idx, _base_inventory)
+		if moved > 0:
+			_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+			_storage_status.text = "已拖入 %d 件至基地仓库" % moved
+			_refresh_all()
+		else:
+			_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+			_storage_status.text = "基地仓库已满"
+	elif from_source == "base" and to_source == "bag":
+		var moved := _base_inventory.transfer_slot_to(from_idx, _inventory)
+		if moved > 0:
+			_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+			_storage_status.text = "已取出 %d 件至随身物品栏" % moved
+			_refresh_all()
+		else:
+			_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+			_storage_status.text = "随身物品栏已满"
+
+
+func _on_trash_dropped(source_kind: String, slot_index: int) -> void:
+	if not _can_craft_here.call():
+		hide()
+		return
+	var inv := _base_inventory if source_kind == "base" else _inventory
+	if inv == null:
+		return
+	var removed: Inventory.Stack = inv.clear_slot(slot_index)
+	if removed == null:
+		return
+	_storage_status.add_theme_color_override("font_color", Color(0.95, 0.58, 0.48))
+	_storage_status.text = "已销毁 %s ×%d" % [removed.item.display_name, removed.amount]
+	_refresh_all()
 
 
 func _sync_widgets(inv: Inventory, widgets: Array[SlotWidget]) -> void:

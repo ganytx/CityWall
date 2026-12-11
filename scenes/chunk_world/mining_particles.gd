@@ -13,11 +13,17 @@ var _age: float = 0.0
 var _velocities := PackedVector2Array()
 var _sizes := PackedByteArray()
 
+static var _unshaded_mat: CanvasItemMaterial
+
 
 func _init(target: Layout.Placement, impact_offset: Vector2, tint: Color, broken: bool) -> void:
 	placement = target
 	_offset = impact_offset
 	_tint = tint
+	if _unshaded_mat == null:
+		_unshaded_mat = CanvasItemMaterial.new()
+		_unshaded_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	material = _unshaded_mat
 	# 碎屑只用画面的随机，不会改变世界种子、物件位置或掉落件数。
 	var count := 20 if broken else 12
 	for i in range(count):

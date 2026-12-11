@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/sub_base.png" id="2_sub_base"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"sub_base"
+display_name = "分基地"
+icon = ExtResource("2_sub_base")
+place_category = 2

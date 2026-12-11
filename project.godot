@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="CityWall"
-run/main_scene="res://scenes/movement_test/movement_test.tscn"
+run/main_scene="res://scenes/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 

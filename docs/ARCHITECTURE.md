@@ -1,6 +1,6 @@
 # 架构与文件索引
 
-本文记录玩法的位置与依赖。根目录 `project.godot` 以移动测试场景为入口。正面与背面的待机和移动使用已有图集。下列未落地的游戏模块仍为候选。
+本文记录玩法的位置与依赖。根目录 `project.godot` 以开始界面场景（`scenes/main_menu/main_menu.tscn`）为入口。正面与背面的待机和移动使用已有图集。下列未落地的游戏模块仍为候选。
 
 ## 候选模块及职责
 
@@ -24,10 +24,19 @@
 
 ## 已存在的工程文件
 
+T-STABILITY-01 的数据边界：
+
+- `ChunkWorld` 负责在退出前完成保存并处理失败。子系统档未读完时不生成覆盖数据。已加载世界的后续区块若读取失败，可以保存已加载的进度，坏块保留供检查。
+- `ChunkSave` 使用 `build_transaction.save` 保护一次建造涉及的区块和放置扣料。事务成功后才改内存。进档先回滚未完成事务。其他子系统各自持有独立快照。
+- `PowerSystem` 逐帧恢复供电节点。旧档首次用已存区块建立 `power_chunks/` 候选索引，之后只读候选块核对实际设施。`power.save` 记录优先级和开采进度。`BuildSystem.get_root_structure_view()` 只查内存里的近场视图。
+- `TerritorySystem.find_teleport_landing_cell()` 负责候选格与优先级。`ChunkWorld` 负责预读、准备碰撞和切换相机。
+
 | 真实路径 | 类型 | 功能与职责 | 入口或被谁引用 | 关联任务 |
 | --- | --- | --- | --- | --- |
-| `project.godot` | Godot 工程配置 | 指定移动测试为主场景，保存 WASD Input Map 与基础画布尺寸 | 由用户在 Godot 中打开并运行 | T-CHAR-04 |
-| `scenes/movement_test/movement_test.tscn` | 启动场景 | 放置玩家、测试场地边界与按键提示 | `project.godot` 的主场景；实例化 `player.tscn` | T-CHAR-04 |
+| `project.godot` | Godot 工程配置 | 指定开始界面为主场景，保存 WASD Input Map 与基础画布尺寸 | 由用户在 Godot 中打开并运行（F5 直达开始界面） | T-CHAR-04、T-MENU-01 |
+| `scenes/main_menu/main_menu.tscn`、`scenes/main_menu/main_menu.gd`、`scenes/main_menu/menu_backdrop.gd` | 开始界面与多存档管理 | 提供「新世界」（自定义存档名与正整数种子防覆盖校验）、「加载存档」（多世界元数据展示、进入与二次确认删除）、「退出」及夜间城墙剪影动态背景 | `project.godot` 主场景；选定或创建世界后写入 `default_world.save` 并切换至 `chunk_world.tscn` | T-MENU-01 |
+| `scenes/chunk_world/pause_menu.gd` | 游戏中暂停菜单控件 | 挂载于 `PauseLayer/PauseOverlay`（`PROCESS_MODE_ALWAYS`），提供「继续」「保存」「退出」与 `ESC` 恢复逻辑 | `ChunkWorld` 按 `ESC` 暂停游戏树后呼出，接收 `resume_requested`、`save_requested`、`exit_to_menu_requested` | T-MENU-01 |
+| `scenes/movement_test/movement_test.tscn` | 独立移动测试场地 | 放置玩家、测试场地边界与按键提示 | 打开后按 F6 单独测试移动；实例化 `player.tscn` | T-CHAR-04 |
 | `scenes/movement_test/test_ground.gd` | 测试场地绘制脚本 | 从场景的 `Ground/Boundary` 读取矩形，绘制网格与参照地砖 | 挂在启动场景的 `Ground` | T-CHAR-04 |
 | `scenes/player/player.tscn` | 角色场景 | `Player` 以脚底为原点，包含脚部碰撞、`AnimatedSprite2D`、`HeldItem` 绘制节点和跟随相机 | 被移动测试、森林与区块场景实例化 | T-CHAR-04、T-ITEM-03 |
 | `scenes/player/player_controller.gd` | 角色控制脚本 | 读取 WASD、移动车身、配置地面投影和动画；按正背面与左右朝向绘制手持图标，使用动画达到或越过命中帧时发出一次 `use_impact`（防掉帧漏判） | `ChunkWorld` 将 Hotbar 的选中物品转给 `MiningSystem` / `set_held_item()`，通过 `play_use()` 触发动作 | T-CHAR-04、T-WORLD-02、T-ITEM-03、T-REFACTOR-01 |
@@ -37,34 +46,55 @@
 | `scenes/forest_preview/forest_projection.gd` | 森林样板坐标转换 | `ground_to_view()`、`view_to_ground()`、`rect_to_view()` 在逻辑地面与画面平面间转换 | `forest_preview.gd` 持有实例；区块世界改用 `WorldProjection` | T-WORLD-02 |
 | `scenes/forest_preview/forest_ground.gdshader` | 地面过渡着色器 | 按地表遮罩混合泥地和苔地；增加林地遮阴与地面空气透视 | Ground 的 ShaderMaterial，由显示脚本传入遮罩、视觉参数及相机中心 | T-WORLD-01、T-WORLD-02 |
 | `scenes/forest_preview/forest_depth.gdshaderinc` | 公共景深函数 | 相对相机距离控制远景褪色、降饱和与前景压暗 | 被地面、精灵及阴影 shader include；无模糊采样 | T-WORLD-02 |
-| `scenes/forest_preview/forest_sprite.gdshader` | 直立精灵着色 | 按根部 Y 统一衰减；区块场景再把脚底投影到地面，整张立绘共用根部格宽倍率 | 草树按贴图共享材质，玩家单独材质；固定森林样板的近大远小默认为 0 | T-WORLD-02、T-WORLD-04 |
+| `scenes/forest_preview/forest_light.gdshaderinc` | 公共像素分档光照函数 | 参考 `sprite-lamp-godot` 对 `N·L` 与径向衰减做阶梯量化并按像素 alpha 裁剪输出 `LIGHT` | 被区块地表与直立精灵着色器复用 | T-TIME-01 |
+| `scenes/forest_preview/forest_sprite.gdshader` | 直立精灵着色与受光 | 按根部 Y 统一衰减，合成屏幕对齐圆柱/半球程序化 `NORMAL_MAP` 并接入 `compute_pixel_light()` 分档受光 | 草树、角色与玩家建筑共用；无 `Light2D` 时默认样板表现不变 | T-WORLD-02～T-TIME-01 |
 | `scenes/forest_preview/forest_shadow.gdshader` | 投影着色 | 从精灵 alpha 生成固定色投影、贴地投影并校正梯形的 UV 插值 | 树影、ContactShadows 和运行时 Player/ProjectedShadow 均参与空气透视；人物影子同步动画帧和翻转 | T-WORLD-02、T-WORLD-04 |
 | `scenes/forest_preview/forest_perspective.gdshaderinc` | 共享透视函数 | 从当前相机中心和视野高度计算分母，提供地面投影和反投影 | 被区块地表、精灵、阴影和调试图元复用 | T-WORLD-04 |
 | `assets/world/forest/` | 森林美术 | 泥苔地表；`tree_amber.png`、`tree_pine.png`、`tree_tall_fir.png`、`tree_tall_elm.png`；`grass_thin.png`、`grass_moss.png`、`grass_tall_reed.png`、`grass_tall_straw.png` | 森林共用显示脚本按存档变体索引选择贴图。旧 `tree_oak.png`、`grass_olive.png`、`grass_straw.png` 作为历史源素材。来源见 [SOURCE.md](../assets/world/forest/SOURCE.md) | T-WORLD-01、T-WORLD-05 |
 | `docs/previews/forest_style.png` | 画风示意 | 用同组素材离线合成的空地画面 | 审阅素材比例与配色 | T-WORLD-01 |
-| `scenes/chunk_world/chunk_world.tscn` | 可运行的区块世界场景 | 近处地表、阴影、Y 排序（含 `BeamAnchor/BaseBeam` 光柱）、`LogisticsLines` 物流黑线层、`PowerArcs` 电弧层、玩家、独立 WorldCamera、区块调试与 HUD（含 `Hotbar`、`BaseCraftPanel`、`NewWorldButton`、`NewWorldDialog`）和 StreamingBoundary 临时碰撞 | 在编辑器打开后按 F6，复用 `player.tscn` | T-WORLD-03、T-ITEM-03、T-REFACTOR-01、T-POWER-01、T-LOGISTICS-01 |
-| `scenes/chunk_world/chunk_world.gd` | 区块流送与世界主控 | 直接继承 `Node2D`，通过显式 `preload` 组合 `WorldProjection`、`WorldVisuals`、`DropSystem`、`BuildSystem`、`PowerSystem`、`LogisticsSystem`、`MiningSystem` 与 30 格 `_base_inventory`；管理流送、相机、基地边界校验、物流状态定时落盘和世界格读写 | 地格反投影用 `world_cell_at_screen()`，跨区块树统一归属左上根格 | T-WORLD-03、T-ITEM-03、T-REFACTOR-01、T-POWER-01、T-LOGISTICS-01 |
+| `scenes/chunk_world/chunk_world.tscn` | 可运行的区块世界场景 | 含 `WorldModulate`（`CanvasModulate`）、近处地表、`NightLights`（16 盏动态 `PointLight2D` 容器）、阴影、Y 排序（含 `BeamAnchor/BaseBeam` 光柱）、`unshaded` 特效层（`LogisticsLines`、`FactoryLines`、`PowerArcs`）、玩家、独立 WorldCamera、区块调试、HUD（含 `Hotbar`、`HoverTooltip`、`MinimapPanel`、`TimeBadge`、`BaseCraftPanel`、`FullMapOverlay`）、`PauseLayer/PauseOverlay` 暂停层和 StreamingBoundary 临时碰撞 | 由开始界面切入或在编辑器按 F6 启动，复用 `player.tscn` | T-WORLD-03～T-MENU-01 |
+| `scenes/chunk_world/chunk_world.gd` | 区块流送与世界主控 | 直接继承 `Node2D`，通过显式 `preload` 组合全部子系统与 `WorldMapSystem`、`WorldMapUI`、`ProductionStatsSystem`、`DayNightSystem`、`TimeHudBadge`、`PauseMenu`；管理流送、视野外扩探索、24 小时昼夜光影、基地传送、Q 键连丢、暂停菜单、全量保存 `save_all_state()`、站位恢复与退出/关窗自动保存 | 地格反投影用 `world_cell_at_screen()`，跨区块树统一归属左上根格 | T-WORLD-03～T-MENU-01 |
+| `scenes/chunk_world/world_map_system.gd` | 探索位图、16×16 地图烘焙与地物查询 | 以每区块 `32` 字节 `16×16` 位图（`explored_masks` 存至 `map.save`）按相机视野外扩逐格记录探索，对已探索像素异步烘焙 RGBA 纹理（未探索保持透明），并提供仅限已探索有意义像素的分类说明接口 `describe_explored_near()` | 由 `ChunkWorld` 按相机外扩视野逐格揭示，经回调接收 `BuildSystem` / 砍树变更通知，供 `WorldMapUI` 绘制与悬停查询 | T-MAP-01 |
+| `scenes/chunk_world/world_map_ui.gd` | 复用式小地图/大地图交互控件 | 按 `is_full_map` 渲染右上角小地图（跟随玩家、提示传送区、左键打开大地图）或全屏居中大地图（战雾迷雾、已探索区电路/物流网络与小圈节点及两侧渐变红线、拖拽、缩放、基地高亮传送及停留 `0.5 s` 后触发的像素格高亮与悬停提示框） | 分别挂于 `HUD/MinimapPanel/MinimapCanvas` 与 `HUD/FullMapOverlay/.../FullMapCanvas` | T-MAP-01 |
+| `scenes/chunk_world/hover_tooltip.gd` | 0.5 秒鼠标停留浮窗 | 监听指针静止 `0.5s` 后自动弹出并防越界定位在视口内，持续实时刷新目标名称、血量、进度、弹药、保护与控制提示 | 挂于 `HUD/HoverTooltip`，由 `ChunkWorld._update_hover_tooltip()` 驱动 | T-FACTORY-02 |
 | `scenes/chunk_world/world_projection.gd` | 投影工具脚本 | 统一管理斜俯视 `y_scale`、相机近大远小透视与反投影以及 `set_visual_bounds()` CPU 裁剪外扩 | 由 `ChunkWorld`、`DropSystem`、`MiningSystem`、`PowerSystem` 与 `WorldVisuals` 显式 `preload` 共用 | T-REFACTOR-01 |
 | `scenes/chunk_world/world_visuals.gd` | 视觉渲染脚本 | 管理树/草/石贴图数组、材质缓存与大气参数，创建/销毁直立精灵与阴影，并用预计算单位圆仅对实体物件绘制接触阴影 | 由 `ChunkWorld`、`DropSystem`、`BuildSystem` 和 `MiningSystem` 显式 `preload` 组合调用 | T-REFACTOR-01 |
 | `scenes/chunk_world/drop_system.gd` | 掉落表现层脚本 | 绑定 `WorldDrops` 信号与近场区块激活状态，管理地面掉落实体渲染与朝向投递/区域收料接口 | 由 `ChunkWorld` 持有，`MiningSystem`、`PowerSystem` 与 `LogisticsSystem` 调用 | T-REFACTOR-01、T-POWER-01、T-LOGISTICS-01 |
-| `scenes/chunk_world/power_system.gd` | 电力网络与电弧脚本 | 管理发电机、特斯拉中继与开采器节点表，BFS 计算 8 格连通分量并按每台发电机 5 个名额供电；推进开采器 6 秒自动产铜并绘制动态锯齿电流电弧 | 由 `ChunkWorld` 每帧推进与绘制，`BuildSystem` 注册/注销电力设施，`MiningSystem` 查询 F3 状态 | T-POWER-01 |
-| `scenes/chunk_world/logistics_system.gd` | 物流网络与基地收料脚本 | 管理物品运输装置（2 连/10 容）与中继站（4 连/20 容）正交 5 格顺时针匹配、压线重配、基地跳数 BFS、3 格自动收料、沿线渲染传输掉落物、加粗中继输出方向箭头及序列存盘 | 由 `ChunkWorld` 每帧推进与绘制，`BuildSystem` 注册/拆除节点，`MiningSystem` 查询 F3 状态 | T-LOGISTICS-01 |
-| `scenes/chunk_world/build_system.gd` | 建造与矿脉显示脚本 | 编码/解码 `cell_payloads`，维护活跃区块 `floor_mask`、地表铜矿/蓝水晶显示、石墙及电力/物流设施实例与碰撞，执行资源格限制、自动清草、地板返还及 `can_place_building()` 地板校验 | 由 `ChunkWorld` 组合并与 `PowerSystem`、`LogisticsSystem`、`MiningSystem` 协同 | T-BUILD-01、T-POWER-01、T-LOGISTICS-01 |
-| `scenes/chunk_world/mining_system.gd` | 挖掘与建造交互脚本 | 管理鼠标格框、交互距离、手持建造、镐子挥动命中（自然物→玩家结构→地板→无限铜矿脉）、根部血条、碎屑粒子与 F3 电力/物流状态展示 | 由 `ChunkWorld` 组合并传入受控回调 | T-REFACTOR-01、T-BUILD-01、T-POWER-01、T-LOGISTICS-01 |
-| `scenes/chunk_world/chunk_save.gd` | 区块、仓库与物流存档 | 读写地表、植被、石头、破坏记录、建设载荷、`default_world.save`、`player.save`（含玩家栏与基地 30 格 `base_slots`）及 `logistics.save` | `ChunkWorld` 在加载、物品变更、拓扑变动与退出时调用 | T-WORLD-03、T-ITEM-04、T-REFACTOR-01、T-BUILD-01、T-LOGISTICS-01 |
+| `scenes/chunk_world/power_system.gd` | 电力网络与电弧脚本 | 管理发电机、特斯拉中继、开采器（2/3 石 + 1/3 铜）、`2×2` 自动树场、子弹工厂、砖厂与机枪塔节点表；对全部发电机与特斯拉按 8 格欧氏距离构造全局 Kruskal 最小生成树（覆盖未通电分量，已通电分量渲染动态亮蓝电弧，未通电分量渲染暗青灰静态连线），并按每台发电机 5 个名额为耗电设备供电；提供 `is_powered()` 与 `get_map_network_snapshot()` 供场景与大地图使用 | 由 `ChunkWorld` 推进与绘制，`BuildSystem` 注册/注销节点，`WorldMapUI`、`FarmingSystem`、`FactorySystem` 与 `MiningSystem` 查询/展示 | T-POWER-01、T-TERRITORY-01、T-FACTORY-01 |
+| `scenes/chunk_world/logistics_system.gd` | 物流网络与基地收料脚本 | 管理物品运输装置（2 连/10 容）与中继站（4 连/20 容）正交 5 格顺时针匹配、压线重配、多基地跳数 BFS、主/分基地 3 格向心吸收特效、玩家优先拾取避让、中继输出两侧渐变红线（无箭头，经 `draw_red_gradient_polyline()` 与大地图共享）、`get_map_network_snapshot()` 只读快照及 `logistics.save` 持久保存 | 由 `ChunkWorld` 推进与绘制，`BuildSystem` 注册/拆除节点，`TerritorySystem` 提供多基地列表 | T-LOGISTICS-01、T-TERRITORY-01 |
+| `scenes/chunk_world/territory_system.gd` | 多基地领地、仓库与传送区校验 | 维护主基地与分基地集合（3×3 区块领地、2×2 区块工厂区、主基地柱内 `Rect2i(-4,-3,8,6)` 与分基地 `3` 格传送区），校验放置权限并提供全部基地清单、吸收矩形与可达判定 | 由 `ChunkWorld`、`BuildSystem`、`LogisticsSystem`、`WorldMapUI` 与 `MiningSystem` 共用 | T-TERRITORY-01、T-FACTORY-01、T-MAP-01 |
+| `scenes/chunk_world/farming_system.gd` | 树种成长与自动树场脚本 | 维护手种树苗（600s）成长转树回调与 `2×2` 通电树场播种/进度推进（默认 180s）/自动砍伐掉木头循环，支持 `farming.save` 持久化 | 由 `ChunkWorld` 每帧推进，`BuildSystem` 注册/拆除，`MiningSystem` 投种与查询状态 | T-TERRITORY-01、T-FACTORY-01 |
+| `scenes/chunk_world/factory_system.gd` | 工业设施与防御炮台脚本 | 管理子弹工厂（耗基地铜产子弹、32×32 格常驻分段透视蓝线轮询补弹）、砖厂（耗基地石产砖、32×32 格按需点亮蓝线修复石墙）、工厂右键停产与停机特效、石墙保护状态与绿色微粒特效、机枪塔（弹容 10、警戒扫视、`try_fire_at()`）及 `factories.save` 持久化 | 由 `ChunkWorld` 每帧推进与绘制，`BuildSystem` 注册/拆除，`MiningSystem` 查受损石墙并修墙 | T-FACTORY-01、T-FACTORY-02 |
+| `scenes/chunk_world/turret_head_view.gd` | 机枪塔旋转炮头与弹药条视图 | 挂于 `MACHINE_GUN` 的 `StaticBody2D` 下共用透视根点绘制双联可旋转枪管与紧凑弹药进度条 | 由 `BuildSystem` 创建并经 `FactorySystem` 回调更新旋转角与弹药数 | T-FACTORY-01 |
+| `scenes/chunk_world/build_system.gd` | 建造与矿脉显示脚本 | 4 字节 `cell_payloads` 编码支持 `2×2` 多格结构、领地与 `2×2` 区块工厂区/`4×4` 地板垫校验、地板渲染与矿脉显示，协调树场共根透视贴图、机枪塔炮头同步及分基地增删 | 由 `ChunkWorld` 组合并与 `PowerSystem`、`LogisticsSystem`、`TerritorySystem`、`FarmingSystem`、`FactorySystem`、`MiningSystem` 协同 | T-BUILD-01、T-POWER-01、T-LOGISTICS-01、T-TERRITORY-01、T-FACTORY-01 |
+| `scenes/chunk_world/mining_system.gd` | 挖掘与建造交互脚本 | 管理单/多格绿红高亮框、手持工厂 `4×4` 地板预检、手持树种向树场投种、砍树 30% 掉树种、镐子拆除（含成树砍伐）、受损石墙查询/砖块回血、`apply_heal()` 减损以及 F3 工厂/炮台提示 | 由 `ChunkWorld` 组合并传入受控回调 | T-REFACTOR-01、T-BUILD-01、T-POWER-01、T-LOGISTICS-01、T-TERRITORY-01、T-FACTORY-01 |
+| `scenes/chunk_world/chunk_save.gd` | 区块与全系统存档 | 读写地表/植被/建设载荷、`world.save`（含 `world_name`、`updated_unix`）、`default_world.save`、`player.save`（含玩家站位 `player_pos`）、`logistics.save`、`farming.save`、`factories.save`、`map.save`、`stats.save` 与 `time.save`；提供开始界面多存档枚举 `list_worlds()`、查重/抽种与删除 `delete_world()` | `MainMenu` 与 `ChunkWorld` 共用 | T-WORLD-03～T-MENU-01 |
+| `scenes/chunk_world/day_night_system.gd` | 24 小时昼夜时间与动态光源池系统 | 按 24min/24h 推进天数与时刻（06:00～20:00 白天），余弦插值 12 帧光色与预补偿雾色、计算日/月高度与零突变斜影参数、并管理至多 `16` 盏按透视与视野裁剪复用的真实 `PointLight2D` 与 `time.save` | 由 `ChunkWorld` 持有与推进，供 `WorldModulate`、`WorldVisuals` 与 `NightLights` 使用 | T-TIME-01 |
+| `scenes/chunk_world/time_hud_badge.gd` | HUD 昼夜时钟徽章 | 右栏常驻徽章，绘制像素太阳/弯月图标、24 小时制时刻、天数、昼夜阶段与演示倍速角标 | 挂于 `HUD/TimeBadge`，由 `ChunkWorld._apply_day_night_lighting()` 更新 | T-TIME-01 |
 | `scenes/chunk_world/spawn_base.gd` | 原点基地 | 2×2 核心加八个 1 格柱子碰撞（静态缓存贴图防泄漏）。各柱立绘单独参与 Y 排序 | `ChunkGenerator.spawn_base_at()` 指定唯一归属区块。世界传入标量地面纵向比例和已投影的原点 | T-ITEM-05、D-26、T-REFACTOR-01、T-LOGISTICS-01 |
 | `scenes/chunk_world/base_beam.gdshader` | 信标动态光柱 | 通过加色混合绘制青蓝光芯和晕光 | `ChunkWorld` 在 `YSorted/BeamAnchor` 定位光口并延伸至视口上沿。本体离屏或基地卸载时收起光柱 | D-26、D-28 |
-| `scenes/chunk_world/base_craft_panel.tscn`、`scenes/chunk_world/base_craft_panel.gd` | 基地工坊与仓库双页签面板 | 提供「工坊合成」（8 配方、合并仓库与背包显示、优先扣基地仓库）与「基地仓库 (30 格)」（点击存取及一键存料） | `ChunkWorld` 右键基地打开，`ItemInventory.try_craft_combined()` 原子扣料提交 | T-ITEM-05、T-REFACTOR-01、T-LOGISTICS-01 |
-| `scenes/chunk_world/natural_hit_effect.gd` | 自然目标血量与根部血条 | 处理受伤后的血量与回血，按剩余比例绘制像素血条，按占地子格累计局部受损比例（钳制 `[0,1]` 防止越界） | `MiningSystem` 管理根格、透视与血条回收，`ChunkWorld` 负责实际破坏写盘 | T-ITEM-03、T-ITEM-04、T-REFACTOR-01 |
+| `scenes/chunk_world/production_stats_system.gd` | 基地产量与消耗统计系统 | 追踪入库总量与最近 60 秒环形滑窗内每分钟进入量、每分钟消耗量及净速率，支持 `stats.save` 读写与快照排序 | 由 `ChunkWorld` 推进并绑定 `_base_inventory` 的 `item_inserted` / `item_consumed` 信号 | T-ECON-01 |
+| `scenes/chunk_world/inventory_slot_button.gd` | 可拖拽库存槽位按钮 | 为仓库/随身栏槽位提供带图标数量缩略预览的拖拽发起与跨栏拖放接收，保留原单击信号 | 由 `BaseCraftPanel._build_slot_grid()` 实例化 | T-ECON-01 |
+| `scenes/chunk_world/trash_drop_zone.gd` | 基地仓库垃圾桶投放区 | 自绘像素风垃圾桶与拖拽悬停红框反馈，接收拖入的仓库/随身栏物品并触发销毁 | 挂于 `base_craft_panel.tscn` 的 `StoragePage/BagRow/TrashZone` | T-ECON-01 |
+| `scenes/chunk_world/base_craft_panel.tscn`、`scenes/chunk_world/base_craft_panel.gd` | 基地工坊、仓库与产量三页签面板 | 提供「工坊合成」（13 配方、优先扣共享仓库）、「基地仓库」（`30+5×N` 格、随身栏互转/拖拽整理与垃圾桶销毁）与「产量统计」（60 秒滑窗入库/消耗/净速率面板）；向右避让右侧 HUD `106 px` 并处于更高层，离开基地自动隐藏 | 仅由 `ChunkWorld` 靠近并右键主/分基地打开 | T-ITEM-05～T-ECON-01 |
+| `scenes/chunk_world/natural_hit_effect.gd` | 根部血条显示 | 根据传入的剩余血量比例绘制像素血条 | `MiningSystem` 管理血条的创建、透视和回收 | T-STABILITY-01 |
+| `scenes/chunk_world/mining_damage_state.gd` | 逻辑伤势与回血 | 保存目标类型、生命值、命中部位与回血计时 | `MiningSystem` 按绝对格持有，砖厂通过 `MiningSystem.repair_wall()` 修理 | T-STABILITY-01 |
+| `scenes/chunk_world/structure_catalog.gd` | 建筑定义目录 | 集中稳定的建筑存档编号、对应物品、占格尺寸 | 建造、物流、电力、领地和工厂共用 | T-STABILITY-01 |
 | `scenes/chunk_world/mining_particles.gd` | 一次挖掘命中的碎屑 | 用当前物件材质的代表色绘制像素颗粒，命中后飞出并淡去 | 从命中子格在根部的视觉位置发出，`MiningSystem` 推进生命周期 | T-ITEM-04 |
 | `scenes/chunk_world/chunk_generator.gd` | 自然地图生成器 | `generate_chunk()` 通过种子与绝对区块坐标计算 18×18 苔量遮罩、16×16 植被占地及跨界树；定义基地 4 区块及加宽柱阵 | 返回 `RefCounted` 数据，可脱离场景批量生成。`biome_at()` 是群系查询入口 | T-WORLD-03、T-REFACTOR-01 |
 | `scenes/chunk_world/chunk_ground.gdshader` | 按区块绘制泥苔地表 | 先投影四角，再对画面逐像素反投影到原地表 UV；保留泥苔跨区块过渡 | 只在渲染区给每块地面设置对应遮罩与区块显示尺寸 | T-WORLD-03、T-WORLD-04 |
 | `scenes/chunk_world/chunk_plane_geometry.gdshader` | 调试格线与地面图元透视 | 让 F3 格线、加载边缘和玩家脚边的接触阴影与地形共用投影 | `ChunkWorld` 初始化时设置材质。实际碰撞形状保留原空间坐标 | T-WORLD-04 |
-| `scenes/hotbar/hotbar.tscn`、`scenes/hotbar/hotbar.gd` | 单行物品栏 | 区块场景的 HUD 子场景，显示槽位并处理选槽。选槽或拾取改变当前选中物品时发出 `selected_item_changed` | 持有 `ItemInventory`，收到 `changed` 后刷新图标与数量。可见栏框屏蔽地面点击 | T-ITEM-01、T-ITEM-02、T-ITEM-03 |
-| `scenes/items/item_inventory.gd` | 物品栏与仓库数据 | 管理槽位与堆叠。提供 `try_insert()`、`try_consume()`、`transfer_slot_to()`、跨库存原子 `try_craft_combined()` 与 `serialize()` / `deserialize()` | Hotbar、基地 30 格仓库、BaseCraftPanel 与 ChunkSave 共用 | T-ITEM-02、T-ITEM-05、T-REFACTOR-01、T-BUILD-01、T-LOGISTICS-01 |
+| `scenes/hotbar/hotbar.tscn`、`scenes/hotbar/hotbar.gd` | 单行物品栏与切槽名称提示 | 区块场景的 HUD 子场景，显示槽位、处理选槽并支持在栏上方淡出显示当前选中物品名称（`ItemNameLabel`，不挡地面点击）；选槽或拾取改变当前选中物品时发出 `selected_item_changed` | 持有 `ItemInventory`，收到 `changed` 后刷新图标与数量。仅 `Frame` 框体屏蔽地面点击 | T-ITEM-01、T-ITEM-02、T-ITEM-03、T-FACTORY-02 |
+| `scenes/items/item_inventory.gd` | 物品栏与仓库数据 | 管理槽位与堆叠。提供 `try_insert()`、`try_consume()`、`clear_slot()`、`move_or_swap_slot()`、`transfer_slot_to()`、跨库存原子 `try_craft_combined()`、`item_inserted` / `item_consumed` 流向信号与 `serialize()` / `deserialize()` | Hotbar、基地 30 格仓库、BaseCraftPanel、ProductionStatsSystem 与 ChunkSave 共用 | T-ITEM-02～T-ECON-01 |
 | `scenes/items/item_registry.gd` | 物品注册表 | 集中 `preload` 全部已定义 `.tres` 物品并提供 `get_item(item_id)` 解析入口 | `ChunkWorld` 读取 `player.save` 与 `logistics.save` 时调用 | T-BUILD-01、T-LOGISTICS-01 |
 | `scenes/items/world_drops.gd` | `WorldDrops` 掉落实体数据 | 管理独立 `DropEntity`（随机弹散、漂浮、超 5 合并、朝向投出、区域吸取与邻域拾取），支持跨卸载保留内存数量 | `DropSystem` 与 `LogisticsSystem` 调用 | T-ITEM-02、T-REFACTOR-01、T-LOGISTICS-01 |
-| `assets/world/build/` | 建筑与矿脉素材 | `floor_wood.png`、`floor_stone.png`、`stone_wall.png`、`copper_ore.png`、`blue_crystal.png`、`basic_extractor.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png`，来源见 [SOURCE.md](../assets/world/build/SOURCE.md) | `chunk_ground.gdshader` 与 `build_system.gd` 加载使用 | T-BUILD-01、T-POWER-01、T-LOGISTICS-01 |
+| `assets/world/build/` | 建筑与矿脉素材 | `floor_wood.png`、`floor_stone.png`、`stone_wall.png`、`copper_ore.png`、`blue_crystal.png`、`basic_extractor.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png`、`tree_sapling.png`、`tree_farm.png`、`sub_base.png`、`bullet_factory.png`、`brick_factory.png`、`machine_gun_base.png`、`machine_gun_barrel.png`，来源见 [SOURCE.md](../assets/world/build/SOURCE.md) | `chunk_ground.gdshader` 与 `build_system.gd` 加载使用 | T-BUILD-01、T-POWER-01、T-LOGISTICS-01、T-TERRITORY-01、T-FACTORY-01 |
+| `assets/items/bullet_factory.tres`、`bullet_factory.png` | 子弹工厂物品 | 稳定 ID 为 `bullet_factory`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（20 石+15 铜），需建于工厂区 4×4 地板中心 | T-FACTORY-01 |
+| `assets/items/brick_factory.tres`、`brick_factory.png` | 砖厂物品 | 稳定 ID 为 `brick_factory`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（25 石+10 铜），需建于工厂区 4×4 地板中心 | T-FACTORY-01 |
+| `assets/items/machine_gun.tres`、`machine_gun.png` | 机枪塔物品 | 稳定 ID 为 `machine_gun`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（10 石+12 铜），领地内可建，弹容 10 | T-FACTORY-01 |
+| `assets/items/tree_seed.tres`、`tree_seed.png` | 树种物品 | 稳定 ID 为 `tree_seed`，`place_category = STRUCTURE`，24×24 px 图标 | 砍树 30% 掉落；可种于领地泥土或投入自动树场 | T-TERRITORY-01 |
+| `assets/items/tree_farm.tres`、`tree_farm.png` | 自动树场物品 | 稳定 ID 为 `tree_farm`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（10 木+10 石），占 `2×2` 格通电自动循环采木 | T-TERRITORY-01 |
+| `assets/items/sub_base.tres`、`sub_base.png` | 分基地物品 | 稳定 ID 为 `sub_base`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（40 木+40 铜），可建于领地外开辟独立 `3×3` 区块领地与 +5 共享仓库 | T-TERRITORY-01 |
 | `assets/items/item_transporter.tres`、`item_transporter.png` | 物品运输装置物品 | 稳定 ID 为 `item_transporter`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（2 木+2 铜）后放置参与物流运输 | T-LOGISTICS-01 |
 | `assets/items/logistics_relay.tres`、`logistics_relay.png` | 物流中继站物品 | 稳定 ID 为 `logistics_relay`，`place_category = STRUCTURE`，24×24 px 图标 | 基地工坊合成（5 木+5 铜）后充当 4 向中继与加粗输出枢纽 | T-LOGISTICS-01 |
 | `assets/items/copper.tres`、`copper.png` | 铜矿物品 | 稳定 ID 为 `copper`，24×24 px 图标 | 手挖铜矿脉或通电开采器掉落，用于合成发电机与特斯拉装置 | T-POWER-01 |

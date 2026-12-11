@@ -48,6 +48,8 @@ class DropEntity:
 	var absorb_start_ground := Vector2.ZERO
 	var absorb_target_ground := Vector2.ZERO
 	var absorb_inventory: Inventory
+	## 玩家对本掉落实体的最小拾取延迟（按 Q 丢出时设 1.0s 防止站在原地立刻吸回）。
+	var player_pickup_delay: float = PICKUP_DELAY
 
 	func is_settled() -> bool:
 		return age >= pop_duration and merge_target_id == -1 and not absorbing_to_base
@@ -204,6 +206,33 @@ func spawn_directed_drop(cell: Vector2i, item: ItemDefinition, direction: Vector
 	_schedule_merges_near(cell)
 
 
+## 玩家主动按 Q 丢出 1 件手持物品：从脚底抛向目标方向约 1.2 格，带防立刻吸回冷却。
+func spawn_player_drop(origin_ground: Vector2, item: ItemDefinition, direction: Vector2, pickup_delay: float = 1.0) -> void:
+	if item == null or item.item_id == &"":
+		return
+	var dir := direction.normalized() if not direction.is_zero_approx() else Vector2(0.0, 1.0)
+	var spread := randf_range(-0.18, 0.18)
+	var dist := randf_range(36.0, 46.0)
+	var landing_ground := origin_ground + dir.rotated(spread) * dist
+	var landing_cell := _ground_to_cell(landing_ground)
+	var cell_center := _cell_center(landing_cell)
+	var entity := DropEntity.new()
+	entity.id = _next_id
+	_next_id += 1
+	entity.item = item
+	entity.amount = 1
+	entity.cell = landing_cell
+	entity.start_offset = origin_ground - cell_center
+	entity.target_offset = landing_ground - cell_center
+	entity.pop_duration = 0.34
+	entity.pop_height = 14.0
+	entity.bob_phase = randf_range(0.0, TAU)
+	entity.player_pickup_delay = maxf(PICKUP_DELAY, pickup_delay)
+	_add_entity(entity)
+	entity_spawned.emit(entity)
+	_schedule_merges_near(landing_cell)
+
+
 ## 计算实体在逻辑地面（未做斜俯视与透视前）的绝对像素坐标。
 func get_entity_ground_pos(entity: DropEntity) -> Vector2:
 	if entity.absorbing_to_base:
@@ -247,7 +276,7 @@ func collect_near(player_ground_pos: Vector2, inventory: Inventory, pickup_radiu
 					candidate_ids.append(entity_id)
 	for entity_id in candidate_ids:
 		var entity := get_entity(entity_id)
-		if entity == null or entity.absorbing_to_base or entity.age < PICKUP_DELAY:
+		if entity == null or entity.absorbing_to_base or entity.age < entity.player_pickup_delay:
 			continue
 		if get_entity_ground_pos(entity).distance_squared_to(player_ground_pos) > radius_sq:
 			continue
@@ -316,7 +345,7 @@ func take_one_in_rect(
 		var ground_cell := _ground_to_cell(ground_pos)
 		if not area.has_point(entity.cell) and not area.has_point(ground_cell):
 			continue
-		if check_player and ground_pos.distance_squared_to(player_ground_pos) <= priority_sq and player_inventory.can_accept(entity.item):
+		if check_player and entity.age >= entity.player_pickup_delay and ground_pos.distance_squared_to(player_ground_pos) <= priority_sq and player_inventory.can_accept(entity.item):
 			continue
 		var picked := entity.item
 		entity.amount -= 1

@@ -1,0 +1,421 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scenes/main_menu/main_menu.gd" id="1_menu"]
+[ext_resource type="Script" path="res://scenes/main_menu/menu_backdrop.gd" id="2_backdrop"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+bg_color = Color(0.088, 0.124, 0.138, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.78, 0.66, 0.46, 1)
+shadow_color = Color(0.01, 0.02, 0.03, 0.55)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.095, 0.136, 0.150, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.62, 0.54, 0.38, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+bg_color = Color(0.152, 0.208, 0.220, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.92, 0.71, 0.36, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[node name="MainMenu" type="Control"]
+texture_filter = 1
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_menu")
+
+[node name="Backdrop" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_backdrop")
+
+[node name="MainCenter" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="MainCenter"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="TitleBlock" type="VBoxContainer" parent="MainCenter/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="TitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.89, 0.67, 1)
+theme_override_colors/font_shadow_color = Color(0.03, 0.05, 0.07, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 28
+text = "城 墙"
+horizontal_alignment = 1
+
+[node name="SubtitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.46, 0.82, 0.88, 0.92)
+theme_override_font_sizes/font_size = 10
+text = "CITY WALL"
+horizontal_alignment = 1
+
+[node name="MenuCard" type="PanelContainer" parent="MainCenter/VBox"]
+custom_minimum_size = Vector2(210, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="Buttons" type="VBoxContainer" parent="MainCenter/VBox/MenuCard"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="NewWorldBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+custom_minimum_size = Vector2(0, 27)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "新世界"
+
+[node name="LoadSaveBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+custom_minimum_size = Vector2(0, 27)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "加载存档"
+
+[node name="ExitBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+custom_minimum_size = Vector2(0, 27)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "退出"
+
+[node name="FooterLabel" type="Label" parent="MainCenter/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.70, 0.78, 0.76, 1)
+theme_override_font_sizes/font_size = 10
+text = "当前已有 0 个世界存档"
+horizontal_alignment = 1
+
+[node name="NewWorldOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Backdrop" type="ColorRect" parent="NewWorldOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.035, 0.05, 0.68)
+
+[node name="Center" type="CenterContainer" parent="NewWorldOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="NewWorldOverlay/Center"]
+custom_minimum_size = Vector2(308, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="Content" type="VBoxContainer" parent="NewWorldOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="Header" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_override_font_sizes/font_size = 16
+text = "创建新世界"
+horizontal_alignment = 1
+
+[node name="NameLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.84, 0.82, 1)
+theme_override_font_sizes/font_size = 11
+text = "存档名称（可选）"
+
+[node name="NameEdit" type="LineEdit" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+placeholder_text = "留空默认：世界 #<种子>"
+max_length = 24
+
+[node name="SeedLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.84, 0.82, 1)
+theme_override_font_sizes/font_size = 11
+text = "世界种子（可选正整数）"
+
+[node name="SeedRow" type="HBoxContainer" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="SeedEdit" type="LineEdit" parent="NewWorldOverlay/Center/Card/Content/SeedRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 11
+placeholder_text = "留空随机生成"
+max_length = 10
+
+[node name="RandomSeedBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/SeedRow"]
+custom_minimum_size = Vector2(54, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "随机"
+
+[node name="ErrorLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.48, 0.42, 1)
+theme_override_font_sizes/font_size = 10
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="CreateBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
+custom_minimum_size = Vector2(96, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "创建并进入"
+
+[node name="CancelBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
+custom_minimum_size = Vector2(76, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "取消"
+
+[node name="LoadSaveOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Backdrop" type="ColorRect" parent="LoadSaveOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.035, 0.05, 0.68)
+
+[node name="Center" type="CenterContainer" parent="LoadSaveOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="LoadSaveOverlay/Center"]
+custom_minimum_size = Vector2(436, 260)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="Content" type="VBoxContainer" parent="LoadSaveOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Header" type="HBoxContainer" parent="LoadSaveOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="LoadSaveOverlay/Center/Card/Content/Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_override_font_sizes/font_size = 15
+text = "加载存档"
+
+[node name="CountLabel" type="Label" parent="LoadSaveOverlay/Center/Card/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.55, 0.88, 0.90, 1)
+theme_override_font_sizes/font_size = 10
+text = "共 0 个存档"
+
+[node name="BackBtn" type="Button" parent="LoadSaveOverlay/Center/Card/Content/Header"]
+custom_minimum_size = Vector2(56, 24)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 11
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "返回"
+
+[node name="StatusLabel" type="Label" parent="LoadSaveOverlay/Center/Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.48, 0.42, 1)
+theme_override_font_sizes/font_size = 10
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="LoadSaveOverlay/Center/Card/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="SaveList" type="VBoxContainer" parent="LoadSaveOverlay/Center/Card/Content/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="DeleteConfirmOverlay" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Backdrop" type="ColorRect" parent="DeleteConfirmOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.01, 0.02, 0.03, 0.72)
+
+[node name="Center" type="CenterContainer" parent="DeleteConfirmOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="DeleteConfirmOverlay/Center"]
+custom_minimum_size = Vector2(288, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+
+[node name="Content" type="VBoxContainer" parent="DeleteConfirmOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="DeleteConfirmOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.65, 0.55, 1)
+theme_override_font_sizes/font_size = 15
+text = "确认删除存档"
+horizontal_alignment = 1
+
+[node name="MessageLabel" type="Label" parent="DeleteConfirmOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
+theme_override_font_sizes/font_size = 11
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="DeleteConfirmOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="ConfirmBtn" type="Button" parent="DeleteConfirmOverlay/Center/Card/Content/Actions"]
+custom_minimum_size = Vector2(88, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.62, 0.56, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "确认删除"
+
+[node name="CancelBtn" type="Button" parent="DeleteConfirmOverlay/Center/Card/Content/Actions"]
+custom_minimum_size = Vector2(74, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+text = "取消"

@@ -1,7 +1,8 @@
 shader_type canvas_item;
-render_mode unshaded, skip_vertex_transform;
+render_mode skip_vertex_transform;
 
 #include "res://scenes/forest_preview/forest_depth.gdshaderinc"
+#include "res://scenes/forest_preview/forest_light.gdshaderinc"
 #include "res://scenes/forest_preview/forest_perspective.gdshaderinc"
 
 uniform sampler2D dirt_texture : source_color, filter_nearest, repeat_disable;
@@ -17,6 +18,7 @@ uniform vec2 texture_phase;
 uniform vec2 grain_phase;
 uniform float canopy_phase;
 uniform float woodland_shade;
+uniform float normal_strength : hint_range(0.0, 1.0) = 0.85;
 varying flat vec2 chunk_origin;
 varying vec2 projected_position;
 
@@ -42,12 +44,22 @@ void fragment() {
 	vec2 floor_uv = (cell_coord + vec2(0.5)) / mask_inner_side;
 	int floor_id = int(round(texture(floor_mask, floor_uv).r * 255.0));
 	vec3 base;
+	vec3 ground_n = vec3(0.0, 0.0, 1.0);
 	if (floor_id == 1) {
 		vec2 floor_size = vec2(textureSize(wood_floor_texture, 0));
-		base = texture(wood_floor_texture, mod(local_pixel, floor_size) / floor_size).rgb;
+		vec2 tile_px = mod(local_pixel, floor_size);
+		base = texture(wood_floor_texture, tile_px / floor_size).rgb;
+		// 木板纵向缝隙微凹凸法线。
+		float plank = sin(tile_px.x / max(floor_size.x, 1.0) * 18.849556);
+		ground_n = normalize(vec3(plank * 0.24 * normal_strength, -0.08 * normal_strength, 1.0));
 	} else if (floor_id == 2) {
 		vec2 floor_size = vec2(textureSize(stone_floor_texture, 0));
-		base = texture(stone_floor_texture, mod(local_pixel, floor_size) / floor_size).rgb;
+		vec2 tile_px = mod(local_pixel, floor_size);
+		base = texture(stone_floor_texture, tile_px / floor_size).rgb;
+		// 石砖边缘微斜角法线。
+		vec2 brick_uv = (tile_px / max(floor_size, vec2(1.0))) * 2.0 - 1.0;
+		float edge_mask = smoothstep(0.65, 0.98, max(abs(brick_uv.x), abs(brick_uv.y)));
+		ground_n = normalize(vec3(brick_uv.x * edge_mask * 0.34 * normal_strength, -brick_uv.y * edge_mask * 0.34 * normal_strength, 1.0));
 	} else {
 		vec2 swatch_size = vec2(textureSize(dirt_texture, 0));
 		vec2 swatch_uv = 1.0 - abs(mod((local_pixel + texture_phase) / swatch_size, 2.0) - 1.0);
@@ -65,6 +77,14 @@ void fragment() {
 			float canopy = 0.75 + 0.25 * sin(dot(local_pixel, vec2(0.031, 0.019)) + canopy_phase);
 			base *= 1.0 - edge * woodland_shade * canopy;
 		}
+		float g_x = (speckle - 0.5) * 0.24 * normal_strength;
+		float g_y = (edge - 0.5) * 0.16 * normal_strength - 0.06 * normal_strength;
+		ground_n = normalize(vec3(g_x, g_y, 1.0));
 	}
 	COLOR = vec4(apply_forest_depth(base, ground_position.y), 1.0);
+	NORMAL_MAP = ground_n * 0.5 + 0.5;
+}
+
+void light() {
+	LIGHT = compute_pixel_light(COLOR, NORMAL, LIGHT_DIRECTION, LIGHT_COLOR, LIGHT_ENERGY);
 }

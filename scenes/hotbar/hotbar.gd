@@ -14,8 +14,12 @@ signal selection_changed(index: int)
 @export_range(1, 12, 1) var slot_count: int = 10
 @export var slot_style: StyleBox
 @export var selected_slot_style: StyleBox
+## 切换物品栏或选中新物品后名称提示显示的总时长（秒，含末尾 0.6s 淡出）。
+@export_range(0.5, 5.0, 0.1) var name_display_duration: float = 1.8
 
-@onready var slots: HBoxContainer = $Frame/Slots
+@onready var _frame: PanelContainer = $Layout/Frame
+@onready var slots: HBoxContainer = $Layout/Frame/Slots
+@onready var _item_name_label: Label = $Layout/ItemNameLabel
 @onready var inventory := ItemInventory.new(slot_count)
 
 ## 首格索引为 0。选中空格是有效状态，拾取更新不改变当前选择。
@@ -24,6 +28,7 @@ var _panels: Array[PanelContainer] = []
 var _icons: Array[TextureRect] = []
 var _counts: Array[Label] = []
 var _selected_item: ItemDefinition
+var _name_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -32,6 +37,19 @@ func _ready() -> void:
 	inventory.changed.connect(_refresh_slots)
 	_refresh_slots()
 	_refresh_selection()
+	_show_item_name(_selected_item)
+
+
+func _process(delta: float) -> void:
+	if _name_timer <= 0.0:
+		return
+	_name_timer = maxf(0.0, _name_timer - delta)
+	if _name_timer <= 0.0:
+		_item_name_label.visible = false
+	elif _name_timer < 0.6:
+		_item_name_label.modulate = Color(1.0, 1.0, 1.0, _name_timer / 0.6)
+	else:
+		_item_name_label.modulate = Color.WHITE
 
 
 func _add_slot(index: int) -> void:
@@ -74,11 +92,10 @@ func get_selected_item() -> ItemDefinition:
 	return _selected_item
 
 
-## 交互检测使用可见框的范围，栏外的全宽布局节点不会挡住地面。
+## 交互检测使用可见框的范围，栏外的全宽布局与上方名称提示不会挡住地面。
 func covers_screen_point(screen_position: Vector2) -> bool:
-	var frame := $Frame as Control
-	var local_point := frame.get_global_transform_with_canvas().affine_inverse() * screen_position
-	return is_visible_in_tree() and Rect2(Vector2.ZERO, frame.size).has_point(local_point)
+	var local_point := _frame.get_global_transform_with_canvas().affine_inverse() * screen_position
+	return is_visible_in_tree() and Rect2(Vector2.ZERO, _frame.size).has_point(local_point)
 
 
 func _sync_selected_item() -> void:
@@ -86,7 +103,21 @@ func _sync_selected_item() -> void:
 	var item: ItemDefinition = stack.item if stack != null else null
 	if item != _selected_item:
 		_selected_item = item
+		_show_item_name(item)
 		selected_item_changed.emit(item)
+
+
+func _show_item_name(item: ItemDefinition) -> void:
+	if _item_name_label == null:
+		return
+	if item == null:
+		_name_timer = 0.0
+		_item_name_label.visible = false
+		return
+	_item_name_label.text = item.display_name
+	_item_name_label.modulate = Color.WHITE
+	_item_name_label.visible = true
+	_name_timer = maxf(0.5, name_display_duration)
 
 
 func _on_slot_input(event: InputEvent, index: int) -> void:
@@ -119,6 +150,7 @@ func select_slot(index: int) -> bool:
 		selected_index = index
 		_refresh_selection()
 		_sync_selected_item()
+		_show_item_name(_selected_item)
 		selection_changed.emit(selected_index)
 	return true
 

@@ -9,20 +9,36 @@ const MAX_FILE_BYTES: int = 4 * 1024 * 1024
 const MAX_CELL_PAYLOAD_BYTES: int = 8 * 1024
 const PLACEMENT_FIELDS: int = 4
 const CHECKSUM_BYTES: int = 32
+const BUILD_TRANSACTION_FILE := "build_transaction.save"
+
+## 一次铺设或拆除对单区块的候选变更。先复制可变字段，写盘失败时原内存数据仍能使用。
+class BuildChunkChange:
+	var data: Generator.Chunk
+	var payloads: Dictionary[int, PackedByteArray]
+	var removed_nature: Dictionary[int, bool]
+
+	func _init(chunk: Generator.Chunk) -> void:
+		data = chunk
+		payloads = chunk.cell_payloads.duplicate()
+		removed_nature = chunk.removed_nature.duplicate()
 
 var seed_value: int
+var world_name: String = ""
 var tree_density: float
 var grass_density: float
 var last_error: String = ""
 var last_code: Error = OK
+## 回滚中断时由世界主控冻结后续修改。只有恢复完成后才允许重新保存。
+var build_recovery_pending: bool = false
 var _world_dir: String
 var _chunks_dir: String
 
 
-func open_world(requested_seed: int, default_seed: int, default_trees: float, default_grass: float) -> Error:
+func open_world(requested_seed: int, default_seed: int, default_trees: float, default_grass: float, requested_name: String = "") -> Error:
 	# 0 打开首次记录的默认世界，非零种子直接定位它自己的目录。
 	_clear_error()
 	seed_value = requested_seed
+	world_name = ""
 	var default_path := ROOT.path_join("default_world.save")
 	if requested_seed == 0:
 		var selection := _read_record(default_path)
@@ -43,12 +59,17 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 	var metadata := _read_record(metadata_path)
 	if last_code != OK:
 		return last_code
+	var now_unix := int(Time.get_unix_time_from_system())
 	if metadata.is_empty():
 		# 有区块却没有世界参数时，无法保证后续新块与旧档相容，保留文件并报告错误。
 		if DirAccess.dir_exists_absolute(_absolute(_chunks_dir)) and not DirAccess.get_files_at(_absolute(_chunks_dir)).is_empty():
 			return _fail(ERR_FILE_CORRUPT, metadata_path, "区块目录存在，但缺少世界存档")
+		var clean_name := requested_name.strip_edges()
+		world_name = clean_name if not clean_name.is_empty() else "世界 #%d" % seed_value
 		var error := _write_record(metadata_path, {
 			"version": VERSION, "seed": seed_value,
+			"world_name": world_name,
+			"updated_unix": now_unix,
 			"tree_density": default_trees, "grass_density": default_grass,
 		})
 		if error != OK:
@@ -64,9 +85,36 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 			return _fail(ERR_FILE_CORRUPT, metadata_path, "世界生成参数无效")
 		tree_density = saved_trees
 		grass_density = saved_grass
+		var saved_name: Variant = metadata.get("world_name", "")
+		var parsed_name := String(saved_name).strip_edges() if saved_name is String else ""
+		if parsed_name.is_empty():
+			var fallback_clean := requested_name.strip_edges()
+			parsed_name = fallback_clean if not fallback_clean.is_empty() else "世界 #%d" % seed_value
+		world_name = parsed_name
+	var recovery_error := recover_build_transaction()
+	if recovery_error != OK:
+		return recovery_error
 	if requested_seed == 0 and not FileAccess.file_exists(default_path):
 		return _write_record(default_path, {"version": VERSION, "seed": seed_value})
 	return OK
+
+
+## 更新当前已打开世界的保存时间戳与世界名称到 world.save，供存档列表按最近保存时间排序。
+func touch_world_metadata() -> Error:
+	_clear_error()
+	if _world_dir.is_empty() or seed_value <= 0:
+		return _fail(ERR_UNCONFIGURED, "world.save", "世界目录尚未打开")
+	var display_name := world_name.strip_edges()
+	if display_name.is_empty():
+		display_name = "世界 #%d" % seed_value
+	return _write_record(_world_dir.path_join("world.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"world_name": display_name,
+		"updated_unix": int(Time.get_unix_time_from_system()),
+		"tree_density": tree_density,
+		"grass_density": grass_density,
+	})
 
 
 ## 手动切换并持久化默认世界种子；已有世界目录与区块存档保留在磁盘不被删除。
@@ -77,7 +125,7 @@ func save_default_seed(new_seed: int) -> Error:
 	return _write_record(ROOT.path_join("default_world.save"), {"version": VERSION, "seed": new_seed})
 
 
-## 读取当前种子的玩家物品栏与基地仓库存档。返回空字典且 last_code == OK 代表新世界尚未建档；旧档缺 base_slots 时视为空仓库。
+## 读取当前种子的玩家物品栏、基地仓库、分基地与逻辑位置存档。返回空字典且 last_code == OK 代表新世界尚未建档；旧档缺可选字段时使用空默认。
 func read_player_state() -> Dictionary:
 	_clear_error()
 	var path := _world_dir.path_join("player.save")
@@ -87,25 +135,48 @@ func read_player_state() -> Dictionary:
 	var saved_slots: Variant = record.get("slots")
 	var saved_selected: Variant = record.get("selected_index")
 	var saved_base_slots: Variant = record.get("base_slots", [])
+	var saved_sub_bases: Variant = record.get("sub_bases", [])
+	var saved_pos: Variant = record.get("player_pos", null)
 	if (record.get("version") != VERSION or record.get("seed") != seed_value
-			or not saved_slots is Array or not saved_selected is int or not saved_base_slots is Array):
+			or not saved_slots is Array or not saved_selected is int
+			or not saved_base_slots is Array or not saved_sub_bases is Array):
 		_fail(ERR_FILE_CORRUPT, path, "玩家物品栏存档无效")
 		return {}
-	return {"slots": saved_slots, "selected_index": saved_selected, "base_slots": saved_base_slots}
+	var has_pos := false
+	var parsed_pos := Vector2.ZERO
+	if saved_pos is Vector2:
+		var candidate_pos := saved_pos as Vector2
+		if is_finite(candidate_pos.x) and is_finite(candidate_pos.y):
+			has_pos = true
+			parsed_pos = candidate_pos
+	return {
+		"slots": saved_slots,
+		"selected_index": saved_selected,
+		"base_slots": saved_base_slots,
+		"sub_bases": saved_sub_bases,
+		"has_player_pos": has_pos,
+		"player_pos": parsed_pos,
+	}
 
 
-## 保存当前种子的玩家物品栏、选中索引与基地仓库槽位，复用 SHA-256 与临时/备份文件原子写盘。
-func write_player_state(slots_data: Array, selected_index: int, base_slots_data: Array = []) -> Error:
+## 保存当前种子的玩家物品栏、选中索引、基地仓库槽位、分基地清单与逻辑位置，复用 SHA-256 与临时/备份文件原子写盘。
+func write_player_state(slots_data: Array, selected_index: int, base_slots_data: Array = [], sub_bases_data: Array = [], player_pos: Variant = null) -> Error:
 	_clear_error()
 	if _world_dir.is_empty():
 		return _fail(ERR_UNCONFIGURED, "player.save", "世界目录尚未打开")
-	return _write_record(_world_dir.path_join("player.save"), {
+	var payload := {
 		"version": VERSION,
 		"seed": seed_value,
 		"slots": slots_data,
 		"selected_index": selected_index,
 		"base_slots": base_slots_data,
-	})
+		"sub_bases": sub_bases_data,
+	}
+	if player_pos is Vector2:
+		var pos_vec := player_pos as Vector2
+		if is_finite(pos_vec.x) and is_finite(pos_vec.y):
+			payload["player_pos"] = pos_vec
+	return _write_record(_world_dir.path_join("player.save"), payload)
 
 
 ## 读取当前种子的物流网络状态（节点、拓扑邻接与暂存/在途物）。无存档返回空字典且 last_code == OK。
@@ -137,6 +208,164 @@ func write_logistics_state(nodes_data: Array, next_order_id: int) -> Error:
 	})
 
 
+## 读取当前种子的树种成长与自动树场运行状态。无存档返回空字典且 last_code == OK。
+func read_farming_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("farming.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_saplings: Variant = record.get("saplings", [])
+	var saved_farms: Variant = record.get("farms", [])
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not saved_saplings is Array or not saved_farms is Array):
+		_fail(ERR_FILE_CORRUPT, path, "农业生长存档无效")
+		return {}
+	return {"saplings": saved_saplings, "farms": saved_farms}
+
+
+## 保存当前种子的树种与自动树场状态。
+func write_farming_state(saplings_data: Array, farms_data: Array) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "farming.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("farming.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"saplings": saplings_data,
+		"farms": farms_data,
+	})
+
+
+## 读取当前种子的工厂、机枪塔与城墙保护取消清单。无存档返回空字典且 last_code == OK。
+func read_factory_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("factories.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_factories: Variant = record.get("factories", [])
+	var saved_turrets: Variant = record.get("turrets", [])
+	var saved_unprotected_walls: Variant = record.get("unprotected_walls", [])
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not saved_factories is Array or not saved_turrets is Array or not saved_unprotected_walls is Array):
+		_fail(ERR_FILE_CORRUPT, path, "工业与防御存档无效")
+		return {}
+	return {
+		"factories": saved_factories,
+		"turrets": saved_turrets,
+		"unprotected_walls": saved_unprotected_walls,
+	}
+
+
+## 保存当前种子的工厂存量/暂停态、生产计时、机枪塔弹药及未受保护石墙清单。
+func write_factory_state(factories_data: Array, turrets_data: Array, unprotected_walls_data: Array = []) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "factories.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("factories.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"factories": factories_data,
+		"turrets": turrets_data,
+		"unprotected_walls": unprotected_walls_data,
+	})
+
+
+## 读取当前种子的已探索逐格位图清单（兼容旧档无 explored_masks 时视作空重新逐格探索）。无存档返回空字典且 last_code == OK。
+func read_map_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("map.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_masks: Variant = record.get("explored_masks", [])
+	if record.get("version") != VERSION or record.get("seed") != seed_value or not saved_masks is Array:
+		_fail(ERR_FILE_CORRUPT, path, "探索地图存档无效")
+		return {}
+	return {"explored_masks": saved_masks}
+
+
+## 保存当前种子的逐格探索位图列表。
+func write_map_state(explored_masks_data: Array) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "map.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("map.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"explored_masks": explored_masks_data,
+	})
+
+
+## 读取当前种子的基地物资累计进入与消耗统计。无存档返回空字典且 last_code == OK。
+func read_production_stats() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("stats.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_in: Variant = record.get("totals_in", {})
+	var saved_out: Variant = record.get("totals_out", {})
+	if record.get("version") != VERSION or record.get("seed") != seed_value or not saved_in is Dictionary or not saved_out is Dictionary:
+		_fail(ERR_FILE_CORRUPT, path, "基地产量统计存档无效")
+		return {}
+	return {
+		"totals_in": saved_in,
+		"totals_out": saved_out,
+	}
+
+
+## 保存当前种子的基地物资累计进入与消耗统计。
+func write_production_stats(stats_data: Dictionary) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "stats.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("stats.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"totals_in": stats_data.get("totals_in", {}),
+		"totals_out": stats_data.get("totals_out", {}),
+	})
+
+
+## 读取当前种子的世界天数与昼夜时间（小时）。无存档返回空字典且 last_code == OK。
+func read_time_state() -> Dictionary:
+	_clear_error()
+	var path := _world_dir.path_join("time.save")
+	var record := _read_record(path)
+	if record.is_empty():
+		return {}
+	var saved_day: Variant = record.get("day_count")
+	var saved_hour: Variant = record.get("time_hours")
+	if (record.get("version") != VERSION or record.get("seed") != seed_value
+			or not saved_day is int or int(saved_day) < 1
+			or not (saved_hour is float or saved_hour is int)):
+		_fail(ERR_FILE_CORRUPT, path, "世界时间存档无效")
+		return {}
+	var hr := float(saved_hour)
+	if not is_finite(hr) or hr < 0.0 or hr >= 24.0:
+		_fail(ERR_FILE_CORRUPT, path, "世界时间数值超出 0~24 小时范围")
+		return {}
+	return {
+		"day_count": int(saved_day),
+		"time_hours": hr,
+	}
+
+
+## 保存当前种子的世界天数与 24 小时制时间。
+func write_time_state(day_count: int, time_hours: float) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "time.save", "世界目录尚未打开")
+	return _write_record(_world_dir.path_join("time.save"), {
+		"version": VERSION,
+		"seed": seed_value,
+		"day_count": maxi(1, day_count),
+		"time_hours": fposmod(time_hours, 24.0),
+	})
+
+
 ## 返回 null 且 last_code 为 OK 才代表从未存过。任何读取失败都不能让调用方退回重新生成。
 func read_chunk(coordinate: Vector2i) -> Generator.Chunk:
 	_clear_error()
@@ -150,19 +379,215 @@ func read_chunk(coordinate: Vector2i) -> Generator.Chunk:
 	return chunk
 
 
-func write_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dictionary[int, PackedByteArray]) -> Error:
-	# 树与石头记录均扁平化。石头的稠密占格索引由根格记录重建，无需重复保存。
+## 电力快照只保存运行进度和优先级，实际有无设备仍由区块建筑数据决定。
+func read_power_state() -> Dictionary:
 	_clear_error()
+	var path := _world_dir.path_join("power.save")
+	var record := _read_record(path)
+	if not record.is_empty() and (record.get("version") != VERSION or record.get("seed") != seed_value):
+		_fail(ERR_FILE_CORRUPT, path, "电力快照版本或世界种子无效")
+		return {}
+	return record
+
+
+func write_power_state(state: Dictionary) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "power.save", "世界目录尚未打开")
+	var record := state.duplicate()
+	record["version"] = VERSION
+	record["seed"] = seed_value
+	return _write_record(_world_dir.path_join("power.save"), record)
+
+
+## 先登记候选块，再提交其中的供电建筑。即使程序在两次写入之间中断，重启时也只认可区块里真正存在的根格。
+## 候选记录无需随拆除删除；空候选只在下次打开世界时多一次区块检查，不会产生幽灵设施。
+func note_power_chunk(coordinate: Vector2i) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, "power_chunks", "世界目录尚未打开")
+	var path := _world_dir.path_join("power_chunks").path_join("%d_%d.save" % [coordinate.x, coordinate.y])
+	if FileAccess.file_exists(path):
+		return OK
+	return _write_record(path, {"version": VERSION, "seed": seed_value, "coordinate": coordinate})
+
+
+## 只有未迁移的旧档查全部区块；之后只检查曾经建过供电建筑的候选区块，避免探索越远读档越慢。
+func list_power_restore_chunks(legacy_scan: bool) -> Array[Vector2i]:
+	_clear_error()
+	var path := _chunks_dir if legacy_scan else _world_dir.path_join("power_chunks")
+	var coordinates: Array[Vector2i] = []
+	if not DirAccess.dir_exists_absolute(_absolute(path)):
+		return coordinates
+	var directory := DirAccess.open(path)
+	if directory == null:
+		_fail(DirAccess.get_open_error(), path, "无法枚举电网恢复区块")
+		return coordinates
+	var seen: Dictionary[Vector2i, bool] = {}
+	for file_name: String in directory.get_files():
+		var name := file_name.trim_suffix(".bak")
+		if not name.ends_with(".save"):
+			continue
+		var fields := name.trim_suffix(".save").split("_")
+		if fields.size() != 2 or not fields[0].is_valid_int() or not fields[1].is_valid_int():
+			continue
+		var coordinate := Vector2i(int(fields[0]), int(fields[1]))
+		if not seen.has(coordinate):
+			seen[coordinate] = true
+			coordinates.append(coordinate)
+	coordinates.sort()
+	return coordinates
+
+
+func write_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dictionary[int, PackedByteArray]) -> Error:
+	_clear_error()
+	if build_recovery_pending:
+		return _fail(ERR_BUSY, _chunk_path(coordinate), "上次建造尚未恢复")
+	return _write_record(_chunk_path(coordinate), _encode_chunk(coordinate, chunk, payloads, chunk.removed_nature))
+
+
+func _encode_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dictionary[int, PackedByteArray], removed_nature: Dictionary[int, bool]) -> Dictionary:
+	# 树与石头记录均扁平化。石头的稠密占格索引由根格记录重建，无需重复保存。
 	var record := {
 		"version": VERSION, "seed": seed_value, "coordinate": coordinate,
 		"moss": chunk.moss, "tree_index": chunk.tree_index, "grass": chunk.grass,
 		"trees": _encode_placements(chunk.trees),
 		"cell_payloads": payloads,
-		"removed_nature": PackedInt32Array(chunk.removed_nature.keys()),
+		"removed_nature": PackedInt32Array(removed_nature.keys()),
 	}
 	if chunk.rocks_initialized:
 		record["rocks"] = _encode_placements(chunk.rocks)
-	return _write_record(_chunk_path(coordinate), record)
+	return record
+
+
+## 把一个建筑的所有受影响区块与放置扣料一起提交。日志先保存旧快照，删除日志才算提交。
+## 程序在写入期间中断时，下次进世界会先恢复整笔修改，区块占格、清草和库存能对应。
+func write_build_transaction(changes: Dictionary[Vector2i, BuildChunkChange], player_slots: Variant = null, player_pos: Variant = null) -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, BUILD_TRANSACTION_FILE, "世界目录尚未打开")
+	var journal_path := _world_dir.path_join(BUILD_TRANSACTION_FILE)
+	if build_recovery_pending or FileAccess.file_exists(journal_path):
+		build_recovery_pending = true
+		return _fail(ERR_BUSY, journal_path, "上次建造尚未恢复")
+	# 目前最大的 2×2 建筑落在两个区块边界的交点时，至多跨四个区块。
+	if changes.is_empty() or changes.size() > 4:
+		return _fail(ERR_INVALID_PARAMETER, journal_path, "建筑占用区块数量无效")
+
+	var previous_chunks: Array[Dictionary] = []
+	for coordinate: Vector2i in changes:
+		var path := _chunk_path(coordinate)
+		var previous := _read_record(path)
+		if last_code != OK:
+			return last_code
+		if previous.is_empty():
+			return _fail(ERR_FILE_NOT_FOUND, path, "建筑只能修改已落盘的区块")
+		if _decode_chunk(previous, coordinate) == null:
+			return _fail(ERR_FILE_CORRUPT, path, "建造前的区块存档无效")
+		previous_chunks.append(previous)
+	var journal := {"version": VERSION, "seed": seed_value, "chunks": previous_chunks}
+	var player_path := _world_dir.path_join("player.save")
+	var updated_player: Dictionary = {}
+	if player_slots != null:
+		var previous_player := _read_record(player_path)
+		if last_code != OK:
+			return last_code
+		if not _is_build_player_record(previous_player):
+			return _fail(ERR_FILE_CORRUPT, player_path, "建造前的物品栏存档无效")
+		journal["player_before"] = previous_player
+		updated_player = previous_player.duplicate()
+		updated_player["slots"] = player_slots
+		if player_pos is Vector2:
+			var pos_vec := player_pos as Vector2
+			if is_finite(pos_vec.x) and is_finite(pos_vec.y):
+				updated_player["player_pos"] = pos_vec
+
+	var error := _write_record(journal_path, journal)
+	if error != OK:
+		return error
+	build_recovery_pending = true
+	for coordinate: Vector2i in changes:
+		var change := changes[coordinate]
+		var record := _encode_chunk(coordinate, change.data, change.payloads, change.removed_nature)
+		if _write_record(_chunk_path(coordinate), record) != OK:
+			return _abort_build_write()
+	if not updated_player.is_empty() and _write_record(player_path, updated_player) != OK:
+		return _abort_build_write()
+	if _finish_build_write(journal_path) != OK:
+		return _abort_build_write()
+	return OK
+
+
+## 打开世界或重试保存时恢复未提交的建造。日志只写一次，不存在需要回退的 .bak 版本。
+func recover_build_transaction() -> Error:
+	_clear_error()
+	if _world_dir.is_empty():
+		return _fail(ERR_UNCONFIGURED, BUILD_TRANSACTION_FILE, "世界目录尚未打开")
+	var path := _world_dir.path_join(BUILD_TRANSACTION_FILE)
+	var journal := _read_record(path, false)
+	build_recovery_pending = not journal.is_empty() or last_code != OK
+	if last_code != OK or not build_recovery_pending:
+		return last_code
+	var chunks: Variant = journal.get("chunks")
+	if journal.get("version") != VERSION or journal.get("seed") != seed_value or not chunks is Array or chunks.is_empty() or chunks.size() > 4:
+		return _fail(ERR_FILE_CORRUPT, path, "建造恢复日志无效")
+	var seen: Dictionary[Vector2i, bool] = {}
+	for raw: Variant in chunks:
+		if not raw is Dictionary:
+			return _fail(ERR_FILE_CORRUPT, path, "建造恢复日志中的区块无效")
+		var coordinate: Variant = raw.get("coordinate")
+		if not coordinate is Vector2i or seen.has(coordinate) or _decode_chunk(raw, coordinate) == null:
+			return _fail(ERR_FILE_CORRUPT, path, "建造恢复日志中的区块无效")
+		seen[coordinate] = true
+	var player_before: Variant = journal.get("player_before")
+	if journal.has("player_before") and not _is_build_player_record(player_before):
+		return _fail(ERR_FILE_CORRUPT, path, "建造恢复日志中的物品栏无效")
+	var chunk_list: Array = chunks
+	for raw_record: Variant in chunk_list:
+		var record: Dictionary = raw_record
+		if _restore_build_record(_chunk_path(record["coordinate"]), record) != OK:
+			return last_code
+	if player_before != null and _restore_build_record(_world_dir.path_join("player.save"), player_before) != OK:
+		return last_code
+	return _finish_build_write(path)
+
+
+func _is_build_player_record(record: Variant) -> bool:
+	return record is Dictionary and record.get("version") == VERSION and record.get("seed") == seed_value and record.get("slots") is Array
+
+
+func _abort_build_write() -> Error:
+	var original_code := last_code
+	var original_error := last_error
+	if recover_build_transaction() != OK:
+		last_error = "%s。建造尚未恢复：%s" % [original_error, last_error]
+		return last_code
+	last_code = original_code
+	last_error = original_error
+	return last_code
+
+
+func _restore_build_record(path: String, previous: Dictionary) -> Error:
+	# 只有备份而没有主文件时也重建主文件，保证枚举区块和存档摘要看到一致的结果。
+	var current := _read_record(path, false)
+	if last_code == OK and current == previous:
+		return OK
+	_clear_error()
+	# 日志还在，可安全清掉本次未提交的主文件。保留写入前的 .bak，防止半座建筑进入回退版本。
+	var absolute := _absolute(path)
+	if FileAccess.file_exists(absolute):
+		var remove_error := DirAccess.remove_absolute(absolute)
+		if remove_error != OK:
+			return _fail(remove_error, path, "无法移除未提交的存档")
+	return _write_record(path, previous)
+
+
+func _finish_build_write(path: String) -> Error:
+	var error := DirAccess.remove_absolute(_absolute(path))
+	if error != OK:
+		return _fail(error, path, "无法清除建造恢复日志")
+	build_recovery_pending = false
+	return OK
 
 
 func _encode_placements(placements: Array[Layout.Placement]) -> PackedInt32Array:
@@ -261,10 +686,10 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 	return chunk
 
 
-func _read_record(path: String) -> Dictionary:
+func _read_record(path: String, allow_backup: bool = true) -> Dictionary:
 	var source := path
 	var file := FileAccess.open(source, FileAccess.READ)
-	if file == null and FileAccess.get_open_error() == ERR_FILE_NOT_FOUND:
+	if allow_backup and file == null and FileAccess.get_open_error() == ERR_FILE_NOT_FOUND:
 		# 替换过程中若只留下上一版备份，从备份恢复。主文件仍存在却损坏时报告错误。
 		source = path + ".bak"
 		file = FileAccess.open(source, FileAccess.READ)
@@ -364,3 +789,225 @@ func _fail(code: Error, path: String, reason: String) -> Error:
 	last_code = code
 	last_error = "%s（%s，%s）" % [reason, path, error_string(code)]
 	return code
+
+
+## 只读读取当前默认（上次游玩）世界种子；不存在或损坏时返回 0。
+func read_default_seed() -> int:
+	var res := _read_record_silent(ROOT.path_join("default_world.save"))
+	if not bool(res.get("ok", false)):
+		return 0
+	var rec: Dictionary = res.get("record", {})
+	if rec.is_empty():
+		return 0
+	var saved_seed: Variant = rec.get("seed")
+	if rec.get("version") != VERSION or not saved_seed is int or int(saved_seed) <= 0:
+		return 0
+	return int(saved_seed)
+
+
+## 判断指定正整数种子的世界目录是否已存在。
+func world_exists(target_seed: int) -> bool:
+	if target_seed <= 0:
+		return false
+	return DirAccess.dir_exists_absolute(_absolute(ROOT.path_join("seed_%d" % target_seed)))
+
+
+## 抽取 1..2147483647 中尚未被任何存档目录占用的随机正整数种子。
+func draw_unused_seed(exclude_seed: int = 0) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var candidate := rng.randi_range(1, 2147483647)
+	var guard := 0
+	while (candidate == exclude_seed or world_exists(candidate)) and guard < 128:
+		candidate = rng.randi_range(1, 2147483647)
+		guard += 1
+	return candidate
+
+
+## 扫描全部已存世界并返回供开始界面展示的摘要清单（按最近保存时间降序排列）。
+func list_worlds() -> Array[Dictionary]:
+	var worlds: Array[Dictionary] = []
+	var abs_root := _absolute(ROOT)
+	if not DirAccess.dir_exists_absolute(abs_root):
+		return worlds
+	var default_seed := read_default_seed()
+	var dirs := DirAccess.get_directories_at(abs_root)
+	for dir_name: String in dirs:
+		if not dir_name.begins_with("seed_"):
+			continue
+		var seed_str := dir_name.substr(5)
+		if not seed_str.is_valid_int():
+			continue
+		var target_seed := int(seed_str)
+		if target_seed <= 0:
+			continue
+		var world_dir := ROOT.path_join(dir_name)
+		var abs_world_dir := _absolute(world_dir)
+		var world_res := _read_record_silent(world_dir.path_join("world.save"))
+		var world_ok := bool(world_res.get("ok", false))
+		var world_rec: Dictionary = world_res.get("record", {})
+		var corrupt := (not world_ok) or world_rec.is_empty()
+		if not corrupt and (world_rec.get("version") != VERSION or world_rec.get("seed") != target_seed):
+			corrupt = true
+		var display_name := "世界 #%d" % target_seed
+		var updated_unix := 0
+		if not corrupt:
+			var raw_name: Variant = world_rec.get("world_name", "")
+			if raw_name is String and not String(raw_name).strip_edges().is_empty():
+				display_name = String(raw_name).strip_edges()
+			var raw_ts: Variant = world_rec.get("updated_unix", 0)
+			if raw_ts is int:
+				updated_unix = int(raw_ts)
+		if updated_unix <= 0:
+			updated_unix = _max_world_mtime(abs_world_dir)
+
+		var day_count := 1
+		var time_hours := 8.0
+		var time_res := _read_record_silent(world_dir.path_join("time.save"))
+		if bool(time_res.get("ok", false)):
+			var time_rec: Dictionary = time_res.get("record", {})
+			if not time_rec.is_empty() and time_rec.get("version") == VERSION and time_rec.get("seed") == target_seed:
+				var raw_day: Variant = time_rec.get("day_count", 1)
+				var raw_hour: Variant = time_rec.get("time_hours", 8.0)
+				if raw_day is int and int(raw_day) >= 1:
+					day_count = int(raw_day)
+				if raw_hour is float or raw_hour is int:
+					var hr := float(raw_hour)
+					if is_finite(hr) and hr >= 0.0 and hr < 24.0:
+						time_hours = hr
+
+		var sub_base_count := 0
+		var player_res := _read_record_silent(world_dir.path_join("player.save"))
+		if bool(player_res.get("ok", false)):
+			var player_rec: Dictionary = player_res.get("record", {})
+			if not player_rec.is_empty() and player_rec.get("version") == VERSION and player_rec.get("seed") == target_seed:
+				var raw_subs: Variant = player_rec.get("sub_bases", [])
+				if raw_subs is Array:
+					sub_base_count = (raw_subs as Array).size()
+
+		var explored_chunks := 0
+		var map_res := _read_record_silent(world_dir.path_join("map.save"))
+		if bool(map_res.get("ok", false)):
+			var map_rec: Dictionary = map_res.get("record", {})
+			if not map_rec.is_empty() and map_rec.get("version") == VERSION and map_rec.get("seed") == target_seed:
+				var raw_masks: Variant = map_rec.get("explored_masks", [])
+				if raw_masks is Array:
+					explored_chunks = (raw_masks as Array).size()
+
+		var chunk_count := _count_saved_chunks(abs_world_dir.path_join("chunks"))
+		worlds.append({
+			"seed": target_seed,
+			"world_name": display_name,
+			"day_count": day_count,
+			"time_hours": time_hours,
+			"sub_base_count": sub_base_count,
+			"chunk_count": chunk_count,
+			"explored_chunks": explored_chunks,
+			"updated_unix": updated_unix,
+			"is_last_played": target_seed == default_seed,
+			"corrupt": corrupt,
+		})
+
+	worlds.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ta := int(a["updated_unix"])
+		var tb := int(b["updated_unix"])
+		if ta != tb:
+			return ta > tb
+		var la := bool(a["is_last_played"])
+		var lb := bool(b["is_last_played"])
+		if la != lb:
+			return la
+		return int(a["seed"]) > int(b["seed"])
+	)
+	return worlds
+
+
+## 删除指定种子的整个存档目录，并在删掉默认世界时自动切换或清理 default_world.save。
+func delete_world(target_seed: int) -> Error:
+	_clear_error()
+	if target_seed <= 0:
+		return _fail(ERR_INVALID_PARAMETER, ROOT, "删除世界时种子必须为正整数")
+	var world_dir := ROOT.path_join("seed_%d" % target_seed)
+	var abs_world := _absolute(world_dir)
+	if DirAccess.dir_exists_absolute(abs_world):
+		var err := _remove_dir_recursive(abs_world)
+		if err != OK:
+			return _fail(err, world_dir, "无法删除世界存档目录")
+
+	if read_default_seed() == target_seed:
+		var remaining := list_worlds()
+		var replacement_seed := 0
+		for entry: Dictionary in remaining:
+			if not bool(entry["corrupt"]):
+				replacement_seed = int(entry["seed"])
+				break
+		if replacement_seed > 0:
+			return save_default_seed(replacement_seed)
+		var default_abs := _absolute(ROOT.path_join("default_world.save"))
+		if FileAccess.file_exists(default_abs):
+			var rm_err := DirAccess.remove_absolute(default_abs)
+			if rm_err != OK:
+				return _fail(rm_err, "default_world.save", "无法清理默认世界记录")
+		var bak_abs := default_abs + ".bak"
+		if FileAccess.file_exists(bak_abs):
+			DirAccess.remove_absolute(bak_abs)
+	return OK
+
+
+func _read_record_silent(path: String) -> Dictionary:
+	var source := path
+	var file := FileAccess.open(source, FileAccess.READ)
+	if file == null and FileAccess.get_open_error() == ERR_FILE_NOT_FOUND:
+		source = path + ".bak"
+		file = FileAccess.open(source, FileAccess.READ)
+	if file == null:
+		var err := FileAccess.get_open_error()
+		return {"ok": err == ERR_FILE_NOT_FOUND, "record": {}}
+	var length := file.get_length()
+	if length <= CHECKSUM_BYTES or length > MAX_FILE_BYTES:
+		return {"ok": false, "record": {}}
+	var encoded := file.get_buffer(length)
+	if encoded.size() != length:
+		return {"ok": false, "record": {}}
+	var body := encoded.slice(CHECKSUM_BYTES)
+	if encoded.slice(0, CHECKSUM_BYTES) != _checksum(body):
+		return {"ok": false, "record": {}}
+	var record: Variant = bytes_to_var(body)
+	if not record is Dictionary or record.is_empty():
+		return {"ok": false, "record": {}}
+	return {"ok": true, "record": record}
+
+
+func _max_world_mtime(abs_world_dir: String) -> int:
+	var latest := 0
+	for file_name: String in ["world.save", "player.save", "time.save", "map.save", "factories.save", "logistics.save"]:
+		var full := abs_world_dir.path_join(file_name)
+		if FileAccess.file_exists(full):
+			latest = maxi(latest, int(FileAccess.get_modified_time(full)))
+	return latest
+
+
+func _count_saved_chunks(abs_chunks_dir: String) -> int:
+	if not DirAccess.dir_exists_absolute(abs_chunks_dir):
+		return 0
+	var count := 0
+	for file_name: String in DirAccess.get_files_at(abs_chunks_dir):
+		if file_name.ends_with(".save"):
+			count += 1
+	return count
+
+
+func _remove_dir_recursive(abs_dir: String) -> Error:
+	if not DirAccess.dir_exists_absolute(abs_dir):
+		return OK
+	for sub_name: String in DirAccess.get_directories_at(abs_dir):
+		if sub_name.is_empty() or sub_name == "." or sub_name == "..":
+			continue
+		var sub_err := _remove_dir_recursive(abs_dir.path_join(sub_name))
+		if sub_err != OK:
+			return sub_err
+	for file_name: String in DirAccess.get_files_at(abs_dir):
+		var rm_err := DirAccess.remove_absolute(abs_dir.path_join(file_name))
+		if rm_err != OK:
+			return rm_err
+	return DirAccess.remove_absolute(abs_dir)

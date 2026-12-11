@@ -50,6 +50,10 @@ func spawn_directed_drop(cell: Vector2i, item: ItemDefinition, direction: Vector
 	drops.spawn_directed_drop(cell, item, direction, ignore_logistics)
 
 
+func spawn_player_drop(origin_ground: Vector2, item: ItemDefinition, direction: Vector2, pickup_delay: float = 1.0) -> void:
+	drops.spawn_player_drop(origin_ground, item, direction, pickup_delay)
+
+
 func begin_base_absorb_in_rect(
 	area: Rect2i,
 	min_age: float,
@@ -86,6 +90,29 @@ func collect_near(player_view_pos: Vector2, inventory: Inventory) -> int:
 
 func total_amount_near(center_cell: Vector2i, radius_cells: int = 1) -> int:
 	return drops.total_amount_near(center_cell, radius_cells)
+
+
+## 查找鼠标地面逻辑坐标附近（默认 18 px 内）最近的地面掉落实体，供 0.5s 悬停提示使用。
+func find_drop_near_ground(world_ground: Vector2, radius_px: float = 18.0) -> Dictionary:
+	var max_dist_sq := radius_px * radius_px
+	var best_dist_sq := max_dist_sq + 0.001
+	var best_entity: WorldDropsClass.DropEntity = null
+	for entity_id: int in _views:
+		var entity := drops.get_entity(entity_id)
+		if entity == null or entity.absorbing_to_base or entity.item == null:
+			continue
+		var pos := drops.get_entity_ground_pos(entity)
+		var d_sq := pos.distance_squared_to(world_ground)
+		if d_sq <= max_dist_sq and d_sq < best_dist_sq:
+			best_dist_sq = d_sq
+			best_entity = entity
+	if best_entity == null:
+		return {}
+	return {
+		"id": best_entity.id,
+		"name": best_entity.item.display_name,
+		"amount": best_entity.amount,
+	}
 
 
 func on_chunk_activated(chunk_coord: Vector2i, chunk_side: int) -> void:
@@ -141,7 +168,7 @@ func _create_sprite(entity: WorldDropsClass.DropEntity) -> void:
 	var texture := entity.item.get_drop_texture()
 	if texture == null:
 		return
-	var sprite := _visuals.upright_sprite(texture, _perspective_rate_fn.call())
+	var sprite: Sprite2D = _visuals.upright_sprite(texture, float(_perspective_rate_fn.call()))
 	# 掉落图标的位置每帧随弹跳/漂浮更新，关闭物理插值防止双重补帧。
 	sprite.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_objects_layer.add_child(sprite)

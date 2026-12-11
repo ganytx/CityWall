@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/items/item_definition.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/items/bullet_factory.png" id="2_icon"]
+
+[resource]
+script = ExtResource("1_item")
+item_id = &"bullet_factory"
+display_name = "子弹工厂"
+icon = ExtResource("2_icon")
+place_category = 2

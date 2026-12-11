@@ -1,12 +1,13 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scenes/chunk_world/base_craft_panel.gd" id="1_craft"]
 [ext_resource type="Texture2D" path="res://assets/items/basic_extractor.png" id="2_icon"]
+[ext_resource type="Script" path="res://scenes/chunk_world/trash_drop_zone.gd" id="3_trash"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
-content_margin_left = 14.0
+content_margin_left = 12.0
 content_margin_top = 10.0
-content_margin_right = 14.0
+content_margin_right = 12.0
 content_margin_bottom = 12.0
 bg_color = Color(0.075, 0.108, 0.122, 0.97)
 border_width_left = 1
@@ -174,6 +175,7 @@ visible = false
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_right = -106.0
 offset_bottom = -42.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -187,7 +189,7 @@ craft_ready_hover_style = SubResource("StyleBoxFlat_craft_ready_hover")
 craft_dim_style = SubResource("StyleBoxFlat_craft_dim")
 
 [node name="Card" type="PanelContainer" parent="."]
-custom_minimum_size = Vector2(416, 0)
+custom_minimum_size = Vector2(444, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_card")
 
@@ -197,12 +199,12 @@ theme_override_constants/separation = 6
 
 [node name="Header" type="HBoxContainer" parent="Card/Content"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="TitleGroup" type="HBoxContainer" parent="Card/Content/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Card/Content/Header/TitleGroup"]
 layout_mode = 2
@@ -215,10 +217,10 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.62, 0.71, 0.7, 1)
 theme_override_font_sizes/font_size = 10
-text = "共享基地仓库材料"
+text = "共享仓库"
 
 [node name="TabCraft" type="Button" parent="Card/Content/Header"]
-custom_minimum_size = Vector2(64, 22)
+custom_minimum_size = Vector2(58, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_colors/font_color = Color(0.98, 0.92, 0.76, 1)
@@ -226,12 +228,20 @@ theme_override_font_sizes/font_size = 10
 text = "工坊合成"
 
 [node name="TabStorage" type="Button" parent="Card/Content/Header"]
-custom_minimum_size = Vector2(90, 22)
+custom_minimum_size = Vector2(86, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
 theme_override_font_sizes/font_size = 10
 text = "基地仓库 (0/30)"
+
+[node name="TabStats" type="Button" parent="Card/Content/Header"]
+custom_minimum_size = Vector2(58, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
+theme_override_font_sizes/font_size = 10
+text = "产量统计"
 
 [node name="Close" type="Button" parent="Card/Content/Header"]
 custom_minimum_size = Vector2(22, 22)
@@ -349,7 +359,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.7, 0.8, 0.78, 1)
 theme_override_font_sizes/font_size = 10
-text = "基地仓库 (点击取回 · 自动吸收3格内掉落)"
+text = "基地仓库 (点击存取 · 拖至右侧垃圾桶销毁)"
 
 [node name="DepositAll" type="Button" parent="Card/Content/StoragePage/StorageTop"]
 custom_minimum_size = Vector2(68, 20)
@@ -363,9 +373,15 @@ text = "一键存料"
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
 
-[node name="StorageGrid" type="GridContainer" parent="Card/Content/StoragePage/StoragePanel"]
+[node name="StorageScroll" type="ScrollContainer" parent="Card/Content/StoragePage/StoragePanel"]
+custom_minimum_size = Vector2(356, 86)
 layout_mode = 2
-theme_override_constants/h_separation = 3
+horizontal_scroll_mode = 0
+
+[node name="StorageGrid" type="GridContainer" parent="Card/Content/StoragePage/StoragePanel/StorageScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 2
 theme_override_constants/v_separation = 3
 columns = 10
 
@@ -373,17 +389,114 @@ columns = 10
 layout_mode = 2
 theme_override_colors/font_color = Color(0.64, 0.72, 0.7, 1)
 theme_override_font_sizes/font_size = 10
-text = "随身物品栏 (点击存入基地仓库)"
+text = "随身物品栏 (点击存入基地仓库 · 可拖拽至垃圾桶)"
 
-[node name="BagGrid" type="GridContainer" parent="Card/Content/StoragePage"]
+[node name="BagRow" type="HBoxContainer" parent="Card/Content/StoragePage"]
 layout_mode = 2
-theme_override_constants/h_separation = 3
+theme_override_constants/separation = 6
+
+[node name="BagGrid" type="GridContainer" parent="Card/Content/StoragePage/BagRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 2
 theme_override_constants/v_separation = 3
-columns = 9
+columns = 10
+
+[node name="TrashZone" type="PanelContainer" parent="Card/Content/StoragePage/BagRow"]
+custom_minimum_size = Vector2(56, 44)
+layout_mode = 2
+script = ExtResource("3_trash")
 
 [node name="StorageStatus" type="Label" parent="Card/Content/StoragePage"]
 custom_minimum_size = Vector2(0, 14)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94, 0.81, 0.56, 1)
 theme_override_font_sizes/font_size = 10
+horizontal_alignment = 1
+
+[node name="StatsPage" type="VBoxContainer" parent="Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="StatsTop" type="HBoxContainer" parent="Card/Content/StatsPage"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StatsSummary" type="Label" parent="Card/Content/StatsPage/StatsTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.96, 0.91, 0.76, 1)
+theme_override_font_sizes/font_size = 10
+text = "总入库 0 · 进入 +0/分 · 消耗 -0/分"
+
+[node name="StatsWindowNote" type="Label" parent="Card/Content/StatsPage/StatsTop"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.72, 0.7, 1)
+theme_override_font_sizes/font_size = 9
+text = "按最近 60 秒滑动统计"
+
+[node name="StatsHeader" type="HBoxContainer" parent="Card/Content/StatsPage"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ColItem" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.66, 0.74, 0.72, 1)
+theme_override_font_sizes/font_size = 10
+text = "物资"
+
+[node name="ColTotal" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
+custom_minimum_size = Vector2(62, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.66, 0.74, 0.72, 1)
+theme_override_font_sizes/font_size = 10
+text = "入库总量"
+horizontal_alignment = 2
+
+[node name="ColIn" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
+custom_minimum_size = Vector2(58, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.58, 0.88, 0.68, 1)
+theme_override_font_sizes/font_size = 10
+text = "进入/分"
+horizontal_alignment = 2
+
+[node name="ColOut" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
+custom_minimum_size = Vector2(58, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.62, 0.52, 1)
+theme_override_font_sizes/font_size = 10
+text = "消耗/分"
+horizontal_alignment = 2
+
+[node name="ColNet" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
+custom_minimum_size = Vector2(54, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
+theme_override_font_sizes/font_size = 10
+text = "净速率"
+horizontal_alignment = 2
+
+[node name="StatsPanel" type="PanelContainer" parent="Card/Content/StatsPage"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+
+[node name="StatsScroll" type="ScrollContainer" parent="Card/Content/StatsPage/StatsPanel"]
+custom_minimum_size = Vector2(400, 146)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="StatsList" type="VBoxContainer" parent="Card/Content/StatsPage/StatsPanel/StatsScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 3
+
+[node name="StatsEmpty" type="Label" parent="Card/Content/StatsPage"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.74, 0.72, 1)
+theme_override_font_sizes/font_size = 10
+text = "暂无进入基地或消耗的物资记录"
 horizontal_alignment = 1

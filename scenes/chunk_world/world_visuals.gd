@@ -52,10 +52,20 @@ var shadow_slant: float = 0.55
 var shadow_opacity: float = 0.38
 var shadow_color := Color(0.10, 0.16, 0.24, 1.0)
 var contact_shadow_opacity: float = 0.30
+var ambient_light := Color(1.0, 1.0, 1.0, 1.0)
+var ambient_tint_add := Color(0.0, 0.0, 0.0, 0.0)
+var sun_side: float = -1.0
+var light_highlight_tint := Color(1.20, 1.10, 0.90, 1.0)
+var light_shade_tint := Color(0.70, 0.82, 0.92, 1.0)
+var light_shade_levels: float = 5.0
+var light_normal_strength: float = 0.85
 var tree_visual_scale: float = 1.5
 var tree_root_lowering: float = 0.25
 
 var _depth_materials: Array[ShaderMaterial] = []
+var _all_lit_materials: Array[ShaderMaterial] = []
+var _all_sprite_materials: Array[ShaderMaterial] = []
+var _all_shadow_materials: Array[ShaderMaterial] = []
 var _sprite_materials: Dictionary = {}
 var _shadow_materials: Dictionary = {}
 var _contact_unit_circle := PackedVector2Array()
@@ -89,10 +99,24 @@ func register_depth_material(shader_material: ShaderMaterial, perspective_rate: 
 	set_depth_uniforms(shader_material, perspective_rate)
 	if not _depth_materials.has(shader_material):
 		_depth_materials.append(shader_material)
+	if not _all_lit_materials.has(shader_material):
+		_all_lit_materials.append(shader_material)
+	shader_material.set_shader_parameter("light_shade_levels", light_shade_levels)
+	shader_material.set_shader_parameter("normal_strength", light_normal_strength)
+
+
+func register_sprite_material(shader_material: ShaderMaterial, perspective_rate: float) -> void:
+	register_depth_material(shader_material, perspective_rate)
+	_set_sprite_light_uniforms(shader_material)
+	if not _all_sprite_materials.has(shader_material):
+		_all_sprite_materials.append(shader_material)
 
 
 func unregister_depth_material(shader_material: ShaderMaterial) -> void:
 	_depth_materials.erase(shader_material)
+	_all_lit_materials.erase(shader_material)
+	_all_sprite_materials.erase(shader_material)
+	_all_shadow_materials.erase(shader_material)
 
 
 func set_depth_uniforms(shader_material: ShaderMaterial, perspective_rate: float) -> void:
@@ -101,6 +125,57 @@ func set_depth_uniforms(shader_material: ShaderMaterial, perspective_rate: float
 	shader_material.set_shader_parameter("haze_color", haze_color)
 	shader_material.set_shader_parameter("near_shade", near_shade)
 	shader_material.set_shader_parameter("perspective_strength", perspective_rate)
+	shader_material.set_shader_parameter("ambient_light", Color.WHITE)
+	shader_material.set_shader_parameter("ambient_tint_add", ambient_tint_add)
+	shader_material.set_shader_parameter("light_shade_levels", light_shade_levels)
+	shader_material.set_shader_parameter("normal_strength", light_normal_strength)
+
+
+func _set_sprite_light_uniforms(shader_material: ShaderMaterial) -> void:
+	shader_material.set_shader_parameter("sun_side", sun_side)
+	shader_material.set_shader_parameter("light_highlight_tint", light_highlight_tint)
+	shader_material.set_shader_parameter("light_shade_tint", light_shade_tint)
+
+
+## 将昼夜系统当前采样到的雾色、日照方向、分档光参数与斜影强度同步到在场材质（全局暗化由 WorldModulate 承担）。
+func apply_time_lighting(sample: Dictionary) -> void:
+	ambient_light = sample["ambient_light"]
+	ambient_tint_add = sample["ambient_tint_add"]
+	haze_color = sample.get("haze_color_shader", sample["haze_color"])
+	haze_strength = float(sample["haze_strength"])
+	sun_side = float(sample["sun_side"])
+	light_highlight_tint = sample["light_highlight_tint"]
+	light_shade_tint = sample["light_shade_tint"]
+	shadow_slant = float(sample["shadow_slant"])
+	shadow_length = float(sample["shadow_length"])
+	shadow_opacity = float(sample["shadow_opacity"])
+	shadow_color = sample["shadow_color"]
+	contact_shadow_opacity = float(sample["contact_shadow_opacity"])
+
+	for depth_material in _depth_materials:
+		if depth_material == null:
+			continue
+		depth_material.set_shader_parameter("ambient_light", Color.WHITE)
+		depth_material.set_shader_parameter("ambient_tint_add", ambient_tint_add)
+		depth_material.set_shader_parameter("haze_color", haze_color)
+		depth_material.set_shader_parameter("haze_strength", haze_strength)
+
+	for lit_material in _all_lit_materials:
+		if lit_material == null:
+			continue
+		lit_material.set_shader_parameter("light_shade_levels", light_shade_levels)
+		lit_material.set_shader_parameter("normal_strength", light_normal_strength)
+
+	for sprite_material in _all_sprite_materials:
+		if sprite_material == null:
+			continue
+		_set_sprite_light_uniforms(sprite_material)
+
+	for shadow_material in _all_shadow_materials:
+		if shadow_material == null:
+			continue
+		shadow_material.set_shader_parameter("shadow_color", shadow_color)
+		shadow_material.set_shader_parameter("shadow_opacity", shadow_opacity)
 
 
 func apply_depth_materials(perspective_rate: float) -> void:
@@ -151,18 +226,20 @@ func _get_sprite_material(texture: Texture2D, perspective_rate: float) -> Shader
 		-floorf(texture.get_width() * 0.5), -texture.get_height(),
 		texture.get_width(), texture.get_height()))
 	sprite_material.set_shader_parameter("form_shading", form_shading)
-	register_depth_material(sprite_material, perspective_rate)
+	register_sprite_material(sprite_material, perspective_rate)
 	_sprite_materials[texture] = sprite_material
 	return sprite_material
 
 
-func make_shadow_material(height: float, perspective_rate: float) -> ShaderMaterial:
+func make_shadow_material(height: float, perspective_rate: float, track_dynamic: bool = true) -> ShaderMaterial:
 	var shadow_material := ShaderMaterial.new()
 	shadow_material.shader = SHADOW_SHADER
 	shadow_material.set_shader_parameter("silhouette_height", height)
 	shadow_material.set_shader_parameter("shadow_color", shadow_color)
 	shadow_material.set_shader_parameter("shadow_opacity", shadow_opacity)
 	register_depth_material(shadow_material, perspective_rate)
+	if track_dynamic and not _all_shadow_materials.has(shadow_material):
+		_all_shadow_materials.append(shadow_material)
 	return shadow_material
 
 
@@ -236,10 +313,17 @@ func project_prop(view: PropView, grounding: Vector2, projection: WorldProjectio
 	view.collider.position = collision_center - view.node.position
 	var collision_shape := view.collider.shape as RectangleShape2D
 	collision_shape.size = projection.ground_to_view(extent)
+	update_prop_shadow_transform(view, projection.y_scale)
+
+
+## 仅更新实体物件（树/石）的地面斜影矩阵，用于昼夜日影平滑扫动而不重建节点。
+func update_prop_shadow_transform(view: PropView, y_scale: float) -> void:
+	if view.shadow == null:
+		return
 	if depth_enabled:
 		view.shadow.material = _shadow_materials[view.shadow.texture]
 		view.shadow.self_modulate = Color.WHITE
-		view.shadow.transform = shadow_transform(view.node.position, projection.y_scale)
+		view.shadow.transform = shadow_transform(view.node.position, y_scale)
 	else:
 		view.shadow.material = null
 		view.shadow.self_modulate = Color(0.13, 0.20, 0.33, 0.30)

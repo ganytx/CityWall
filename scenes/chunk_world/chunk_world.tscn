@@ -5,6 +5,10 @@
 [ext_resource type="PackedScene" path="res://scenes/hotbar/hotbar.tscn" id="3_hotbar"]
 [ext_resource type="PackedScene" path="res://scenes/chunk_world/base_craft_panel.tscn" id="4_craft"]
 [ext_resource type="Shader" path="res://scenes/chunk_world/base_beam.gdshader" id="5_beam"]
+[ext_resource type="Script" path="res://scenes/chunk_world/hover_tooltip.gd" id="6_tooltip"]
+[ext_resource type="Script" path="res://scenes/chunk_world/world_map_ui.gd" id="7_map_ui"]
+[ext_resource type="Script" path="res://scenes/chunk_world/time_hud_badge.gd" id="8_time_badge"]
+[ext_resource type="Script" path="res://scenes/chunk_world/pause_menu.gd" id="9_pause_menu"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_beam"]
 shader = ExtResource("5_beam")
@@ -57,12 +61,50 @@ corner_radius_bottom_right = 2
 corner_radius_bottom_left = 2
 anti_aliasing = false
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tooltip"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.075, 0.108, 0.125, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.72, 0.60, 0.39, 0.92)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_minimap"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+bg_color = Color(0.06, 0.09, 0.11, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.72, 0.60, 0.39, 0.96)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+anti_aliasing = false
+
 [node name="ChunkWorld" type="Node2D" unique_id=1765791584]
 texture_filter = 1
 script = ExtResource("1_world")
 
+[node name="WorldModulate" type="CanvasModulate" parent="."]
+
 [node name="ChunkGround" type="Node2D" parent="." unique_id=414171001]
 z_index = -4
+
+[node name="NightLights" type="Node2D" parent="."]
 
 [node name="Shadows" type="Node2D" parent="." unique_id=1900951662]
 z_index = -2
@@ -96,6 +138,9 @@ limit_enabled = false
 [node name="LogisticsLines" type="Node2D" parent="."]
 z_index = 1
 
+[node name="FactoryLines" type="Node2D" parent="."]
+z_index = 1
+
 [node name="PowerArcs" type="Node2D" parent="."]
 z_index = 2
 
@@ -121,25 +166,43 @@ theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 11
 
-[node name="BaseCraftPanel" parent="HUD" instance=ExtResource("4_craft")]
+[node name="HoverTooltip" type="PanelContainer" parent="HUD"]
+visible = false
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_tooltip")
+script = ExtResource("6_tooltip")
 
-[node name="NewWorldButton" type="Button" parent="HUD"]
+[node name="MinimapPanel" type="PanelContainer" parent="HUD"]
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -74.0
+offset_left = -102.0
 offset_top = 8.0
 offset_right = -10.0
-offset_bottom = 29.0
+offset_bottom = 100.0
 grow_horizontal = 0
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
-theme_override_font_sizes/font_size = 11
-theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
-text = "新世界"
+theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
 
-[node name="NewWorldDialog" type="CenterContainer" parent="HUD"]
+[node name="MinimapCanvas" type="Control" parent="HUD/MinimapPanel"]
+layout_mode = 2
+script = ExtResource("7_map_ui")
+
+[node name="TimeBadge" type="PanelContainer" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -102.0
+offset_top = 104.0
+offset_right = -10.0
+offset_bottom = 138.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_tooltip")
+script = ExtResource("8_time_badge")
+
+[node name="BaseCraftPanel" parent="HUD" instance=ExtResource("4_craft")]
+
+[node name="FullMapOverlay" type="CenterContainer" parent="HUD"]
 visible = false
 anchors_preset = 15
 anchor_right = 1.0
@@ -148,40 +211,154 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 0
 
-[node name="Card" type="PanelContainer" parent="HUD/NewWorldDialog"]
-custom_minimum_size = Vector2(300, 0)
+[node name="Card" type="PanelContainer" parent="HUD/FullMapOverlay"]
+custom_minimum_size = Vector2(524, 286)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
 
-[node name="Content" type="VBoxContainer" parent="HUD/NewWorldDialog/Card"]
+[node name="Content" type="VBoxContainer" parent="HUD/FullMapOverlay/Card"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Header" type="HBoxContainer" parent="HUD/FullMapOverlay/Card/Content"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="HUD/NewWorldDialog/Card/Content"]
+[node name="Title" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
-theme_override_font_sizes/font_size = 18
-text = "生成新世界"
+theme_override_font_sizes/font_size = 14
+text = "世界探索地图"
 
-[node name="Message" type="Label" parent="HUD/NewWorldDialog/Card/Content"]
+[node name="StatusLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.8, 0.85, 0.83, 1)
-theme_override_font_sizes/font_size = 12
-text = "将抽取新的随机种子并重建当前世界；
-旧世界存档会保留在磁盘，物品栏与掉落将重置。"
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.55, 0.90, 0.92, 1)
+theme_override_font_sizes/font_size = 10
+text = "左键拖动 · 滚轮缩放"
+clip_text = true
+
+[node name="LocateBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "定位玩家"
+
+[node name="CloseBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+text = "关闭 (M)"
+
+[node name="MapFrame" type="PanelContainer" parent="HUD/FullMapOverlay/Card/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_minimap")
+
+[node name="FullMapCanvas" type="Control" parent="HUD/FullMapOverlay/Card/Content/MapFrame"]
+layout_mode = 2
+script = ExtResource("7_map_ui")
+is_full_map = true
+
+[node name="LegendLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.82, 0.80, 1)
+theme_override_font_sizes/font_size = 10
+text = "◆青色: 主/分基地(可传送) · 金点: 玩家 · 橙/亮青: 铜/水晶 · 电青线: 电路 · 浅金/红渐层线: 物流"
+
+[node name="PauseLayer" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 20
+
+[node name="PauseOverlay" type="Control" parent="PauseLayer"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("9_pause_menu")
+
+[node name="Backdrop" type="ColorRect" parent="PauseLayer/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.04, 0.06, 0.62)
+
+[node name="Center" type="CenterContainer" parent="PauseLayer/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="PauseLayer/PauseOverlay/Center"]
+custom_minimum_size = Vector2(246, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="PauseLayer/PauseOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_override_font_sizes/font_size = 16
+text = "游戏已暂停"
+horizontal_alignment = 1
+
+[node name="WorldInfoLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.82, 0.84, 1)
+theme_override_font_sizes/font_size = 10
+text = "世界"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="Actions" type="HBoxContainer" parent="HUD/NewWorldDialog/Card/Content"]
+[node name="ResumeBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_constants/separation = 10
-alignment = 1
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "继续"
 
-[node name="Confirm" type="Button" parent="HUD/NewWorldDialog/Card/Content/Actions"]
-custom_minimum_size = Vector2(96, 27)
+[node name="SaveBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-text = "确定生成"
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "保存"
 
-[node name="Cancel" type="Button" parent="HUD/NewWorldDialog/Card/Content/Actions"]
-custom_minimum_size = Vector2(77, 27)
+[node name="ExitBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-text = "取消"
+theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_new_world_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_new_world_btn_hover")
+text = "退出"
+
+[node name="HintLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.70, 0.68, 1)
+theme_override_font_sizes/font_size = 9
+text = "退出将自动保存并返回开始界面 · ESC 继续"
+horizontal_alignment = 1

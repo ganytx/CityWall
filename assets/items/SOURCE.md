@@ -8,9 +8,9 @@
 
 `stone_wall.png`、`wood_floor.png`、`stone_floor.png` 均为手绘像素网格生成的 24×24 px 透明背景 RGBA 图标（参考《八方旅人》冷暖石木质感与 Minecraft 错缝砖板结构，带 1 px 深色轮廓线）。分别由 `stone_wall.tres`（ID `stone_wall`）、`wood_floor.tres`（ID `wood_floor`）、`stone_floor.tres`（ID `stone_floor`）提供。
 
-## 铜矿、发电机、特斯拉装置与物流设施图标
+## 铜矿、发电机、特斯拉、物流与领地农林设施图标
 
-`copper.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png` 均为 24×24 px 透明背景 RGBA 像素图标。分别由 `copper.tres`（ID `copper`）、`generator.tres`（ID `generator`）、`tesla_coil.tres`（ID `tesla_coil`）、`item_transporter.tres`（ID `item_transporter`）、`logistics_relay.tres`（ID `logistics_relay`）提供。
+`copper.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png`、`tree_seed.png`、`tree_farm.png`、`sub_base.png`、`bullet_factory.png`、`brick_factory.png`、`machine_gun.png` 均为 24×24 px 透明背景 RGBA 像素图标。分别由对应同名 `.tres` 资源提供。
 
 ## 石头图标
 

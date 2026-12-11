@@ -9,6 +9,14 @@ const MiningSystem = preload("res://scenes/chunk_world/mining_system.gd")
 const BuildSystem = preload("res://scenes/chunk_world/build_system.gd")
 const PowerSystem = preload("res://scenes/chunk_world/power_system.gd")
 const LogisticsSystem = preload("res://scenes/chunk_world/logistics_system.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
+const FarmingSystem = preload("res://scenes/chunk_world/farming_system.gd")
+const FactorySystem = preload("res://scenes/chunk_world/factory_system.gd")
+const WorldMapSystem = preload("res://scenes/chunk_world/world_map_system.gd")
+const WorldMapUI = preload("res://scenes/chunk_world/world_map_ui.gd")
+const ProductionStatsSystem = preload("res://scenes/chunk_world/production_stats_system.gd")
+const DayNightSystem = preload("res://scenes/chunk_world/day_night_system.gd")
+const TimeHudBadge = preload("res://scenes/chunk_world/time_hud_badge.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const ChunkSave = preload("res://scenes/chunk_world/chunk_save.gd")
@@ -19,7 +27,9 @@ const Inventory = preload("res://scenes/items/item_inventory.gd")
 const Hotbar = preload("res://scenes/hotbar/hotbar.gd")
 const SpawnBase = preload("res://scenes/chunk_world/spawn_base.gd")
 const BaseCraftPanel = preload("res://scenes/chunk_world/base_craft_panel.gd")
-const WOOD = preload("res://assets/items/wood.tres")
+const HoverTooltip = preload("res://scenes/chunk_world/hover_tooltip.gd")
+const PauseMenu = preload("res://scenes/chunk_world/pause_menu.gd")
+const MAIN_MENU_SCENE_PATH := "res://scenes/main_menu/main_menu.tscn"
 const PICKAXE = preload("res://assets/items/pickaxe.tres")
 const CHUNK_GROUND = preload("res://scenes/chunk_world/chunk_ground.gdshader")
 const PLANE_GEOMETRY = preload("res://scenes/chunk_world/chunk_plane_geometry.gdshader")
@@ -35,8 +45,6 @@ const VIEW_MARGIN_PX: float = 192.0
 ## 前景树冠放大后会伸出原贴图范围，保留绘制和预载余量，避免在视野边缘被裁掉。
 const PERSPECTIVE_ART_MARGIN: float = 128.0
 const VIEW_FOLLOW_MARGIN: float = 64.0
-## 出生保护区内的空格，角色向右两格即可进入。
-const DROP_TEST_CELL := Generator.SPAWN_CELL + Vector2i(2, 0)
 const BASE_STORAGE_SLOTS: int = 30
 const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 
@@ -87,12 +95,6 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 ## 光柱连同横向晕光的宽度。随镜头所在排的透视倍率缩放，高度随视口延伸至上沿。
 @export_range(8.0, 64.0, 1.0) var base_beam_width: float = 28.0
 
-@export_group("Drop Test")
-@export var drop_test_enabled: bool = true
-@export_range(0.05, 5.0, 0.05) var drop_test_interval: float = 1.0
-## 增加单次件数可快速检验 99 件拆堆、满栏和部分拾取。
-@export_range(1, 999, 1) var drop_test_amount: int = 1
-
 @export_group("Interaction")
 ## 玩家脚底到目标格中心的欧氏距离，单位为尚未投影的世界格。
 @export_range(1.0, 20.0, 0.5) var interaction_range_cells: float = 8.0
@@ -109,11 +111,19 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_range(1, 999, 1) var tesla_coil_health: int = 20
 @export_range(1, 999, 1) var transporter_health: int = 15
 @export_range(1, 999, 1) var relay_health: int = 20
+@export_range(1, 999, 1) var sapling_health: int = 5
+@export_range(1, 999, 1) var tree_farm_health: int = 25
+@export_range(1, 999, 1) var sub_base_health: int = 40
+@export_range(1, 999, 1) var bullet_factory_health: int = 35
+@export_range(1, 999, 1) var brick_factory_health: int = 35
+@export_range(1, 999, 1) var machine_gun_health: int = 35
 @export_range(1, 999, 1) var copper_mine_health: int = 20
 @export_range(0, 99, 1) var small_tree_wood: int = 5
 @export_range(0, 99, 1) var large_tree_wood: int = 15
 @export_range(0, 99, 1) var small_rock_stone: int = 3
 @export_range(0, 99, 1) var large_rock_stone: int = 10
+## 砍倒树木时掉落树种的概率（默认 30%）。
+@export_range(0.0, 1.0, 0.05) var tree_seed_drop_chance: float = 0.30
 ## 每次命中重置等待时间。等待结束后按每秒血量线性回复。
 @export_range(0.0, 30.0, 0.5) var tree_regeneration_delay: float = 3.0
 @export_range(0.0, 10.0, 0.1) var tree_regeneration_rate: float = 1.0
@@ -121,10 +131,30 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @export_group("Power")
 ## 发电机、特斯拉装置与开采器之间的无线电力连接半径（单位：逻辑世界格）。
 @export_range(1.0, 24.0, 0.5) var power_range_cells: float = 8.0
-## 每台发电机最多同时驱动的耗电装置（开采器）数量；特斯拉中继不占名额。
+## 每台发电机最多同时驱动的耗电装置（开采器/自动树场）数量；特斯拉中继不占名额。
 @export_range(1, 32, 1) var generator_capacity: int = 5
-## 通电初级开采器每产出 1 个铜矿所需时间（秒）。
+## 通电初级开采器每次产出所需时间（秒）。
 @export_range(0.5, 30.0, 0.5) var extractor_interval: float = 6.0
+## 初级开采器产出铜矿的概率（默认 1/3 产铜、2/3 产石头）。
+@export_range(0.0, 1.0, 0.01) var extractor_copper_chance: float = 0.3333
+
+@export_group("Farming")
+## 玩家在泥土/苔地直接种下树种后变成大树所需时间（默认 600 秒 = 10 分钟）。
+@export_range(1.0, 1800.0, 1.0) var sapling_grow_seconds: float = 600.0
+## 通电且已投种的 2×2 自动树场完成一轮长大砍伐并重种的时间（秒，默认 3 分钟 = 180 s）。
+@export_range(2.0, 600.0, 1.0) var tree_farm_grow_seconds: float = 180.0
+## 自动树场每轮自动砍伐产出的木头件数。
+@export_range(1, 30, 1) var tree_farm_wood_output: int = 5
+
+@export_group("Territory")
+## 每座主/分基地提供的领地边长（单位：区块，1 区块 = 16 格；默认 3×3 区块 = 48×48 格）。
+@export_range(1, 8, 1) var territory_chunks_side: int = 3
+## 为步 2 预留的每座基地周边工厂区边长（单位：区块；默认 2×2 区块 = 32×32 格）。
+@export_range(1, 6, 1) var factory_chunks_side: int = 2
+## 每建造一座分基地为共享基地仓库额外扩充的格子数。
+@export_range(1, 20, 1) var sub_base_bonus_slots: int = 5
+## 分基地无柱子，玩家进入其周围多少格内即可开启基地间传送。
+@export_range(1, 8, 1) var sub_base_teleport_radius: int = 3
 
 @export_group("Logistics")
 ## 运输装置与中继站正交（横平竖直）最大连接格距。
@@ -142,6 +172,65 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 ## 单个节点从周围 3×3 吸取地面掉落物的时间间隔（秒）。
 @export_range(0.08, 3.0, 0.05) var logistics_pickup_interval: float = 0.25
 
+@export_group("Factory")
+## 子弹工厂每批消耗基地铜矿产出子弹的间隔（秒）。
+@export_range(0.2, 20.0, 0.1) var bullet_produce_interval: float = 2.0
+## 子弹工厂每批消耗基地仓库铜矿数。
+@export_range(1, 20, 1) var bullet_copper_cost: int = 1
+## 子弹工厂每批产出子弹数。
+@export_range(1, 50, 1) var bullet_batch_output: int = 5
+## 子弹工厂内部缓冲上限。
+@export_range(5, 200, 5) var bullet_buffer_max: int = 30
+## 子弹工厂沿蓝线向 32×32 格内机枪塔装填 1 发子弹的间隔（秒）。
+@export_range(0.1, 10.0, 0.05) var bullet_supply_interval: float = 0.4
+## 砖厂每批消耗基地石头产出砖块的间隔（秒）。
+@export_range(0.2, 20.0, 0.1) var brick_produce_interval: float = 2.5
+## 砖厂每批消耗基地仓库石头数。
+@export_range(1, 20, 1) var brick_stone_cost: int = 1
+## 砖厂每批产出砖块数。
+@export_range(1, 20, 1) var brick_batch_output: int = 1
+## 砖厂内部缓冲上限。
+@export_range(5, 200, 5) var brick_buffer_max: int = 20
+## 砖厂沿蓝线用 1 块砖修复 32×32 格内受损石墙的间隔（秒）。
+@export_range(0.1, 10.0, 0.05) var brick_repair_interval: float = 0.8
+## 每块砖可为受损石墙回复的血量。
+@export_range(1.0, 100.0, 1.0) var brick_heal_amount: float = 10.0
+## 每座机枪塔的弹容量上限。
+@export_range(1, 100, 1) var machine_gun_max_ammo: int = 10
+## 通电且有弹的机枪塔警戒摆动速度（弧度/秒）。
+@export_range(0.0, 4.0, 0.05) var turret_sweep_speed: float = 0.65
+## 鼠标停留在游戏物体上多久（秒）弹出详细信息浮窗。
+@export_range(0.1, 2.0, 0.05) var hover_tooltip_delay: float = 0.5
+## 按住 Q 键开始连续丢弃物品前的等待延迟（秒）。
+@export_range(0.08, 1.0, 0.02) var drop_key_initial_delay: float = 0.28
+## 按住 Q 键连续丢弃手中物品的间隔（秒/个）。
+@export_range(0.03, 0.5, 0.01) var drop_key_repeat_interval: float = 0.09
+## 按 Q 主动丢出的物品对玩家本人的防立即吸回保护时间（秒）。
+@export_range(0.2, 3.0, 0.1) var player_drop_pickup_delay: float = 1.0
+
+@export_group("Map")
+## 小地图与大地图相对实际相机可见屏幕向外多探索一圈的格数（默认 5 格，仅点亮视野及外扩缘）。
+@export_range(0, 16, 1) var map_explore_margin_cells: int = 5
+
+@export_group("Time")
+## 完整 24 小时游戏日对应的现实分钟数（默认 24 分钟 = 24 游戏小时，即 1 现实秒 = 1 游戏分钟）。
+@export_range(0.5, 120.0, 0.5) var day_length_minutes: float = 24.0
+## 新世界初始时间（小时，06:00～20:00 为白天，默认上午 08:00）。
+@export_range(0.0, 23.95, 0.25) var initial_time_hours: float = 8.0
+## 昼夜流逝倍速（正常为 1.0；可按 F7 在 ×1 / ×30 / ×120 间切换演示）。
+@export_range(0.0, 240.0, 1.0) var time_scale: float = 1.0
+## 是否启用昼夜实时光色、日/月太阳高度与动态投影。
+@export var dynamic_lighting_enabled: bool = true
+## 夜间最低环境光亮度基准（默认 0.30，越低夜色越暗、夜间光源越醒目）。
+@export_range(0.08, 0.85, 0.02) var night_ambient_brightness: float = 0.30
+## 夜间是否启用主/分基地、蓝水晶、发电机、通电特斯拉与运行中工厂/机枪塔的真 2D 点光源。
+@export var night_lights_enabled: bool = true
+## 夜间点光源像素风分档漫反射级数（仿 sprite-lamp-godot toon 量化）。
+@export_range(2, 10, 1) var light_shade_levels: int = 5
+## 地表与立体精灵程序化法线强度（决定受光侧面明暗立体对比度）。
+@export_range(0.0, 1.0, 0.05) var light_normal_strength: float = 0.85
+
+@onready var world_modulate: CanvasModulate = $WorldModulate
 @onready var chunk_ground: Node2D = $ChunkGround
 @onready var shadows: Node2D = $Shadows
 @onready var contacts: Node2D = $ContactShadows
@@ -153,19 +242,25 @@ const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
 @onready var base_beam: ColorRect = $YSorted/BeamAnchor/BaseBeam
 @onready var world_camera: Camera2D = $WorldCamera
 @onready var logistics_lines: Node2D = $LogisticsLines
+@onready var factory_lines: Node2D = $FactoryLines
 @onready var power_arcs: Node2D = $PowerArcs
+@onready var night_lights: Node2D = $NightLights
 @onready var grid_overlay: Node2D = $GridOverlay
 @onready var hotbar: Hotbar = $HUD/Hotbar
 @onready var interaction_cursor: Line2D = $HUD/InteractionCursor
 @onready var seed_label: Label = $HUD/SeedLabel
 @onready var craft_panel: BaseCraftPanel = $HUD/BaseCraftPanel
-@onready var new_world_button: Button = $HUD/NewWorldButton
-@onready var new_world_dialog: CenterContainer = $HUD/NewWorldDialog
-@onready var new_world_confirm: Button = $HUD/NewWorldDialog/Card/Content/Actions/Confirm
-@onready var new_world_cancel: Button = $HUD/NewWorldDialog/Card/Content/Actions/Cancel
+@onready var hover_tooltip: HoverTooltip = $HUD/HoverTooltip
+@onready var minimap_panel: PanelContainer = $HUD/MinimapPanel
+@onready var minimap_canvas: WorldMapUI = $HUD/MinimapPanel/MinimapCanvas
+@onready var time_badge: TimeHudBadge = $HUD/TimeBadge
+@onready var full_map_overlay: CenterContainer = $HUD/FullMapOverlay
+@onready var full_map_status: Label = $HUD/FullMapOverlay/Card/Content/Header/StatusLabel
+@onready var full_map_locate: Button = $HUD/FullMapOverlay/Card/Content/Header/LocateBtn
+@onready var full_map_close: Button = $HUD/FullMapOverlay/Card/Content/Header/CloseBtn
+@onready var full_map_canvas: WorldMapUI = $HUD/FullMapOverlay/Card/Content/MapFrame/FullMapCanvas
+@onready var pause_menu: PauseMenu = $PauseLayer/PauseOverlay
 
-## 手动点击「新世界」后跨 reload_current_scene() 传递新种子；即使 Inspector 填了固定种子也能生效。
-static var _pending_new_world_seed: int = 0
 
 class ChunkView:
 	var terrain: ColorRect
@@ -185,15 +280,42 @@ var _mining_system := MiningSystem.new()
 var _build_system := BuildSystem.new()
 var _power_system := PowerSystem.new()
 var _logistics_system := LogisticsSystem.new()
+var _territory_system := TerritorySystem.new()
+var _farming_system := FarmingSystem.new()
+var _factory_system := FactorySystem.new()
+var _map_system := WorldMapSystem.new()
+var _production_stats := ProductionStatsSystem.new()
+var _day_night := DayNightSystem.new()
 var _base_inventory := Inventory.new(BASE_STORAGE_SLOTS)
 var _generator: Generator
 var _save := ChunkSave.new()
 var _player_save_ready: bool = false
 var _logistics_save_timer: float = -1.0
+var _farming_save_timer: float = -1.0
+var _factory_save_timer: float = -1.0
+var _power_save_timer: float = -1.0
+var _map_save_timer: float = -1.0
+var _stats_save_timer: float = -1.0
+var _time_save_timer: float = -1.0
+var _last_explore_rect := Rect2i()
+var _current_lighting: Dictionary = {}
+var _last_shadow_slant: float = INF
+var _last_shadow_length: float = INF
+var _last_shadow_opacity: float = -1.0
+var _last_pad_preview: Dictionary = {"visible": false}
+var _q_held: bool = false
+var _q_repeat_timer: float = 0.0
+var _teleport_fx_timer: float = 0.0
+var _teleport_fx_cell := Vector2i.ZERO
+var _teleport_error: String = ""
 var _saved_loads: int = 0
 var _new_chunks: int = 0
 var _retrofitted_chunks: int = 0
 var _storage_error: String = ""
+## 写盘失败时保留已加载的状态供重试。读档失败仍单独拦截，避免用未读完的状态覆盖原档。
+var _save_write_error: String = ""
+var _suppress_player_autosave: bool = false
+var _exiting_world: bool = false
 # _data 保存已读盘或已经成功写盘的数据，_active 只保存有画面和碰撞的区块。
 var _data: Dictionary[Vector2i, Generator.Chunk] = {}
 var _active: Dictionary[Vector2i, ChunkView] = {}
@@ -212,8 +334,6 @@ var _boundary_dirty: bool = true
 var _boundary_shape := ConcavePolygonShape2D.new()
 var _perspective_cull_padding := Vector2.ZERO
 var _tree_extent := Vector2.ZERO
-var _drop_test_elapsed: float = 0.0
-var _collected_total: int = 0
 var _spawn_base: SpawnBase
 var _player_shadow: AnimatedSprite2D
 var _player_shadow_material: ShaderMaterial
@@ -221,6 +341,8 @@ var _player_contact_polygon := PackedVector2Array()
 
 
 func _ready() -> void:
+	get_tree().paused = false
+	get_tree().set_auto_accept_quit(false)
 	player.set_physics_process(false)
 	# 玩家先在物理帧移动，世界相机随后取得脚底位置。相机的历史位置由本场景管理。
 	process_physics_priority = player.process_physics_priority + 1
@@ -248,19 +370,44 @@ func _ready() -> void:
 		_projection,
 		_drop_system,
 		_local_ground,
-		_build_system.is_cell_blocked
+		_build_system.is_cell_blocked,
+		_is_cell_active
 	)
+	_territory_system.bases_changed.connect(_on_bases_changed)
 	_logistics_system.configure(
 		logistics_lines,
 		_projection,
 		_drop_system,
 		_base_inventory,
 		hotbar.inventory,
+		_territory_system,
 		_local_ground,
 		_build_system.is_cell_blocked,
-		_player_ground_pos
+		_player_ground_pos,
+		_is_cell_active
 	)
 	_logistics_system.state_changed.connect(_on_logistics_topology_changed)
+	_farming_system.configure(
+		_drop_system,
+		_power_system,
+		_build_system.promote_sapling_to_tree,
+		_build_system.update_farm_stage_visual,
+		_build_system.pick_free_adjacent_cell
+	)
+	_farming_system.state_changed.connect(_on_farming_state_changed)
+	_factory_system.configure(
+		factory_lines,
+		_projection,
+		_power_system,
+		_base_inventory,
+		_local_ground,
+		_mining_system.get_damaged_wall_cells,
+		_mining_system.repair_wall,
+		_build_system.update_turret_visual,
+		_build_system.update_factory_visual,
+		_is_cell_active
+	)
+	_factory_system.state_changed.connect(_on_factory_state_changed)
 	_build_system.configure(
 		objects,
 		shadows,
@@ -272,6 +419,9 @@ func _ready() -> void:
 		_drop_system,
 		_power_system,
 		_logistics_system,
+		_territory_system,
+		_farming_system,
+		_factory_system,
 		_save,
 		{
 			"local_ground": _local_ground,
@@ -281,6 +431,10 @@ func _ready() -> void:
 			"cached_or_saved_chunk": _cached_or_saved_chunk,
 			"is_chunk_active": _is_chunk_active,
 			"remove_active_prop": _remove_active_prop_at,
+			"mark_map_dirty": _map_system.mark_chunk_dirty,
+			"storage_error": _on_build_storage_error,
+			"apply_player_payment": _apply_player_build_payment,
+			"player_ground_pos": _player_ground_pos,
 		}
 	)
 	_mining_system.configure(
@@ -295,6 +449,9 @@ func _ready() -> void:
 		_build_system,
 		_power_system,
 		_logistics_system,
+		_territory_system,
+		_farming_system,
+		_factory_system,
 		_perspective_rate(),
 		{
 			"is_ready": _is_interaction_ready,
@@ -312,11 +469,20 @@ func _ready() -> void:
 		}
 	)
 
-	craft_panel.configure(hotbar.inventory, _base_inventory, _can_reach_base)
-	new_world_button.pressed.connect(_on_new_world_pressed)
-	new_world_confirm.pressed.connect(_on_new_world_confirmed)
-	new_world_cancel.pressed.connect(new_world_dialog.hide)
+	craft_panel.configure(hotbar.inventory, _base_inventory, _can_reach_base, _production_stats)
+	_map_system.configure(null, _cached_or_saved_chunk)
+	minimap_canvas.configure(_map_system, _territory_system)
+	full_map_canvas.configure(_map_system, _territory_system, _power_system, _logistics_system)
+	minimap_canvas.open_full_map_requested.connect(_open_full_map)
+	full_map_canvas.teleport_requested.connect(teleport_to_base)
+	full_map_canvas.hover_status_changed.connect(_on_full_map_hover_changed)
+	full_map_locate.pressed.connect(full_map_canvas.center_on_player)
+	full_map_close.pressed.connect(full_map_overlay.hide)
+	pause_menu.resume_requested.connect(_resume_from_pause)
+	pause_menu.save_requested.connect(_on_pause_save_pressed)
+	pause_menu.exit_to_menu_requested.connect(_on_pause_exit_pressed)
 	logistics_lines.draw.connect(_draw_logistics_lines)
+	factory_lines.draw.connect(_draw_factory_lines)
 	power_arcs.draw.connect(_draw_power_arcs)
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
 
@@ -326,9 +492,6 @@ func _ready() -> void:
 	camera.make_current()
 	_update_camera()
 	var requested_seed := world_seed
-	if _pending_new_world_seed > 0:
-		requested_seed = _pending_new_world_seed
-		_pending_new_world_seed = 0
 	_choose_seed(requested_seed)
 	if _save.open_world(requested_seed, seed_value, tree_density, grass_density) != OK:
 		_stop_for_storage_error()
@@ -336,13 +499,33 @@ func _ready() -> void:
 	seed_value = _save.seed_value
 	if not _load_or_init_player_state():
 		return
-	if not _load_logistics_state():
+	if not _load_optional_state(_save.read_logistics_state, _restore_logistics, "物流网络存档内容无效"):
 		return
+	if not _load_optional_state(_save.read_farming_state, _farming_system.deserialize, "农业生长存档内容无效"):
+		return
+	if not _load_optional_state(_save.read_factory_state, _factory_system.deserialize, "工业与防御存档内容无效"):
+		return
+	if not _load_optional_state(_save.read_map_state, _map_system.deserialize, "探索地图存档内容无效"):
+		return
+	if not _load_optional_state(_save.read_production_stats, _production_stats.deserialize, "基地产量统计存档无效"):
+		return
+	_day_night.day_count = 1
+	_day_night.time_hours = initial_time_hours
+	if not _load_optional_state(_save.read_time_state, _day_night.deserialize, "世界时间存档无效"):
+		return
+	if not _load_power_state():
+		return
+	_player_save_ready = true
+	_apply_day_night_lighting(true)
 	hotbar.inventory.changed.connect(_on_player_state_changed)
 	_base_inventory.changed.connect(_on_player_state_changed)
+	_base_inventory.item_inserted.connect(_production_stats.record_in)
+	_base_inventory.item_consumed.connect(_production_stats.record_out)
 	hotbar.selection_changed.connect(_on_hotbar_selection_changed)
+	_power_system.state_changed.connect(_save_power_state)
 	_generator = Generator.new(seed_value, _save.tree_density, _save.grass_density)
 	_build_system.set_generator(_generator)
+	_map_system.set_generator(_generator)
 	_player_chunk = Generator.cell_to_chunk(world_cell_at_view(player.position))
 	_refresh_data_window()
 	_refresh_view_window()
@@ -377,17 +560,33 @@ func _sync_module_configs() -> void:
 	_mining_system.tesla_coil_health = tesla_coil_health
 	_mining_system.transporter_health = transporter_health
 	_mining_system.relay_health = relay_health
+	_mining_system.sapling_health = sapling_health
+	_mining_system.tree_farm_health = tree_farm_health
+	_mining_system.sub_base_health = sub_base_health
+	_mining_system.bullet_factory_health = bullet_factory_health
+	_mining_system.brick_factory_health = brick_factory_health
+	_mining_system.machine_gun_health = machine_gun_health
 	_mining_system.copper_mine_health = copper_mine_health
 	_mining_system.small_tree_wood = small_tree_wood
 	_mining_system.large_tree_wood = large_tree_wood
 	_mining_system.small_rock_stone = small_rock_stone
 	_mining_system.large_rock_stone = large_rock_stone
+	_mining_system.tree_seed_drop_chance = tree_seed_drop_chance
 	_mining_system.tree_regeneration_delay = tree_regeneration_delay
 	_mining_system.tree_regeneration_rate = tree_regeneration_rate
 
 	_power_system.power_range_cells = power_range_cells
 	_power_system.generator_capacity = generator_capacity
 	_power_system.extractor_interval = extractor_interval
+	_power_system.extractor_copper_chance = extractor_copper_chance
+
+	_farming_system.sapling_grow_seconds = sapling_grow_seconds
+	_farming_system.tree_farm_grow_seconds = tree_farm_grow_seconds
+	_farming_system.tree_farm_wood_output = tree_farm_wood_output
+
+	_territory_system.territory_chunks_side = territory_chunks_side
+	_territory_system.factory_chunks_side = factory_chunks_side
+	_territory_system.sub_base_teleport_radius = sub_base_teleport_radius
 
 	_logistics_system.logistics_range_cells = logistics_range_cells
 	_logistics_system.transporter_capacity = transporter_capacity
@@ -396,6 +595,33 @@ func _sync_module_configs() -> void:
 	_logistics_system.logistics_travel_speed = logistics_travel_speed
 	_logistics_system.logistics_send_interval = logistics_send_interval
 	_logistics_system.logistics_pickup_interval = logistics_pickup_interval
+
+	_factory_system.factory_supply_chunks_side = factory_chunks_side
+	_factory_system.bullet_produce_interval = bullet_produce_interval
+	_factory_system.bullet_copper_cost = bullet_copper_cost
+	_factory_system.bullet_batch_output = bullet_batch_output
+	_factory_system.bullet_buffer_max = bullet_buffer_max
+	_factory_system.bullet_supply_interval = bullet_supply_interval
+	_factory_system.brick_produce_interval = brick_produce_interval
+	_factory_system.brick_stone_cost = brick_stone_cost
+	_factory_system.brick_batch_output = brick_batch_output
+	_factory_system.brick_buffer_max = brick_buffer_max
+	_factory_system.brick_repair_interval = brick_repair_interval
+	_factory_system.brick_heal_amount = brick_heal_amount
+	_factory_system.machine_gun_max_ammo = machine_gun_max_ammo
+	_factory_system.turret_sweep_speed = turret_sweep_speed
+	if hover_tooltip != null:
+		hover_tooltip.hover_delay = hover_tooltip_delay
+	if full_map_canvas != null:
+		full_map_canvas.hover_delay = hover_tooltip_delay
+
+	_day_night.day_length_minutes = day_length_minutes
+	_day_night.time_scale = time_scale
+	_day_night.dynamic_lighting_enabled = dynamic_lighting_enabled
+	_day_night.night_ambient_brightness = night_ambient_brightness
+	_day_night.night_lights_enabled = night_lights_enabled
+	_visuals.light_shade_levels = float(light_shade_levels)
+	_visuals.light_normal_strength = light_normal_strength
 
 	_projection.perspective_strength = _perspective_rate()
 
@@ -417,30 +643,42 @@ func _draw_random_seed(exclude_seed: int = 0) -> int:
 
 func _setup_view_layers() -> void:
 	_build_player_effects()
-	var contact_material := _visuals.make_shadow_material(1.0, _perspective_rate())
+	var contact_material := _visuals.make_shadow_material(1.0, _perspective_rate(), false)
 	contact_material.set_shader_parameter("height_fade", false)
 	contact_material.set_shader_parameter("shadow_opacity", 1.0)
 	contacts.material = contact_material
 	contacts.draw.connect(_draw_contacts)
+	_day_night.configure_light_pool(night_lights)
+	var unshaded_overlay := CanvasItemMaterial.new()
+	unshaded_overlay.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	logistics_lines.material = unshaded_overlay
+	factory_lines.material = unshaded_overlay
+	power_arcs.material = unshaded_overlay
 	grid_overlay.draw.connect(_draw_grid)
 	grid_overlay.visible = show_grid
 
 
 func _build_player_effects() -> void:
 	var rate := _perspective_rate()
+	var frame_texture := player_sprite.sprite_frames.get_frame_texture(player_sprite.animation, 0)
+	var frame_size := frame_texture.get_size()
+	var sprite_origin := player_sprite.offset - (frame_size * 0.5 if player_sprite.centered else Vector2.ZERO)
 	var player_material := ShaderMaterial.new()
 	player_material.shader = WorldVisuals.SPRITE_SHADER
-	# 动画使用独立材质以匹配脚底偏移，和静态物件共用根部统一缩放规则。
+	# 动画使用独立材质以匹配脚底偏移与中心对齐图框，使 2.5D 法线和脚底缩放坐标正确落在 [0,1]。
+	player_material.set_shader_parameter("sprite_rect", Vector4(
+		sprite_origin.x, sprite_origin.y, frame_size.x, frame_size.y))
 	player_material.set_shader_parameter("root_offset_y", -player_sprite.position.y)
 	player_material.set_shader_parameter("form_shading", 0.0)
 	player_sprite.material = player_material
-	_visuals.register_depth_material(player_material, rate)
+	_visuals.register_sprite_material(player_material, rate)
 
 	var held_material := ShaderMaterial.new()
 	held_material.shader = WorldVisuals.SPRITE_SHADER
-	held_material.set_shader_parameter("form_shading", 0.0)
+	held_material.set_shader_parameter("sprite_rect", Vector4(-24.0, -40.0, 48.0, 40.0))
+	held_material.set_shader_parameter("form_shading", 0.08)
 	player.held_visual.material = held_material
-	_visuals.register_depth_material(held_material, rate)
+	_visuals.register_sprite_material(held_material, rate)
 
 	_player_shadow = AnimatedSprite2D.new()
 	_player_shadow.name = "ProjectedShadow"
@@ -449,11 +687,8 @@ func _build_player_effects() -> void:
 	_player_shadow.offset = player_sprite.offset
 	_player_shadow.z_as_relative = false
 	_player_shadow.z_index = -2
-	var frame_texture := player_sprite.sprite_frames.get_frame_texture(player_sprite.animation, 0)
 	var root_local_y := -player_sprite.position.y
-	var sprite_top := player_sprite.offset.y
-	if player_sprite.centered:
-		sprite_top -= frame_texture.get_height() * 0.5
+	var sprite_top := sprite_origin.y
 	_player_shadow_material = _visuals.make_shadow_material(root_local_y - sprite_top, rate)
 	_player_shadow_material.set_shader_parameter("root_local_y", root_local_y)
 	_player_shadow.material = _player_shadow_material
@@ -487,32 +722,17 @@ func _is_interaction_ready() -> bool:
 
 
 func _is_ui_blocking(screen_position: Vector2) -> bool:
-	if craft_panel.visible or new_world_dialog.visible:
+	if craft_panel.visible or full_map_overlay.visible or pause_menu.visible:
 		return true
 	if hotbar.covers_screen_point(screen_position):
 		return true
-	if not new_world_button.is_visible_in_tree():
-		return false
-	var button_local := new_world_button.get_global_transform_with_canvas().affine_inverse() * screen_position
-	return Rect2(Vector2.ZERO, new_world_button.size).has_point(button_local)
+	if minimap_panel.is_visible_in_tree():
+		var mm_local := minimap_panel.get_global_transform_with_canvas().affine_inverse() * screen_position
+		if Rect2(Vector2.ZERO, minimap_panel.size).has_point(mm_local):
+			return true
+	return false
 
 
-func _on_new_world_pressed() -> void:
-	new_world_button.release_focus()
-	_mining_system.cancel_input()
-	craft_panel.hide()
-	new_world_dialog.show()
-
-
-func _on_new_world_confirmed() -> void:
-	var new_seed := _draw_random_seed(seed_value)
-	# 更新默认世界指向为新种子，保留旧种子目录不被删除；随后重载场景从零构建新世界。
-	if _save.save_default_seed(new_seed) != OK:
-		new_world_dialog.hide()
-		_stop_for_storage_error()
-		return
-	_pending_new_world_seed = new_seed
-	get_tree().reload_current_scene()
 func _is_cell_active(cell: Vector2i) -> bool:
 	return _active.has(Generator.cell_to_chunk(cell))
 
@@ -537,6 +757,10 @@ func _remove_active_prop_at(coordinate: Vector2i, cell: Vector2i) -> void:
 		chunk_view.solid_props.erase(prop)
 	_visuals.remove_prop(prop, objects, shadows)
 	_build_system.on_nature_removed(prop.placement.cells)
+	var fp := prop.placement.cells
+	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
+		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
+			_map_system.mark_chunk_dirty(Vector2i(cx, cy))
 	contacts.queue_redraw()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
@@ -548,9 +772,9 @@ func _load_or_init_player_state() -> bool:
 		_stop_for_storage_error()
 		return false
 	if player_state.is_empty():
-		# 新世界首次进入：发放初始镐子并写入首份 player.save（含空基地仓库）。
+		# 新世界首次进入：发放初始镐子并写入首份 player.save（含空基地仓库、空分基地与出生逻辑站位）。
 		hotbar.inventory.try_insert(PICKAXE, 1)
-		if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, _base_inventory.serialize()) != OK:
+		if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, _base_inventory.serialize(), _territory_system.serialize_sub_bases(), _player_ground_pos()) != OK:
 			_stop_for_storage_error()
 			return false
 	else:
@@ -560,6 +784,14 @@ func _load_or_init_player_state() -> bool:
 			_save.last_error = "玩家物品栏存档内容无效"
 			_stop_for_storage_error()
 			return false
+		var saved_sub_bases: Array = player_state["sub_bases"]
+		if not saved_sub_bases.is_empty():
+			if not _territory_system.deserialize_sub_bases(saved_sub_bases):
+				_save.last_code = ERR_FILE_CORRUPT
+				_save.last_error = "分基地存档内容无效"
+				_stop_for_storage_error()
+				return false
+		_base_inventory.resize_slots(BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots)
 		var saved_base_slots: Array = player_state["base_slots"]
 		if not saved_base_slots.is_empty() and not _base_inventory.deserialize(saved_base_slots, ItemRegistry.get_item):
 			_save.last_code = ERR_FILE_CORRUPT
@@ -567,26 +799,80 @@ func _load_or_init_player_state() -> bool:
 			_stop_for_storage_error()
 			return false
 		hotbar.select_slot(player_state["selected_index"])
-	_player_save_ready = true
+		if bool(player_state.get("has_player_pos", false)):
+			var saved_pos: Vector2 = player_state["player_pos"]
+			_apply_saved_player_position(saved_pos)
 	return true
 
 
-func _load_logistics_state() -> bool:
-	var logistics_state := _save.read_logistics_state()
+## 在读档初始化流送窗口之前，将显示原点、玩家脚底坐标与相机帧位置恢复到上次保存的逻辑位置。
+func _apply_saved_player_position(saved_ground: Vector2) -> void:
+	var cell_f := saved_ground / float(Generator.CELL_SIZE)
+	var saved_cell := Vector2i(floori(cell_f.x), floori(cell_f.y))
+	_origin_chunk = Generator.cell_to_chunk(saved_cell)
+	player.position = _projection.ground_to_view(saved_ground - _local_origin_pixels())
+	player.velocity = Vector2.ZERO
+	player.reset_physics_interpolation()
+	_camera_current = player.position + _camera_framing
+	_camera_previous = _camera_current
+	camera.position = _camera_current
+	camera.reset_physics_interpolation()
+	_update_camera()
+	_sync_player_shadow()
+
+
+## 可选子系统存档用同一个失败入口。缺文件是合法旧档，格式损坏时停止初始化并保留原档。
+func _load_optional_state(reader: Callable, deserialize: Callable, invalid_message: String) -> bool:
+	var state: Dictionary = reader.call()
 	if _save.last_code != OK:
 		_stop_for_storage_error()
 		return false
-	if not logistics_state.is_empty():
-		if not _logistics_system.deserialize(logistics_state, ItemRegistry.get_item):
-			_save.last_code = ERR_FILE_CORRUPT
-			_save.last_error = "物流网络存档内容无效"
-			_stop_for_storage_error()
-			return false
+	if not state.is_empty() and not bool(deserialize.call(state)):
+		_save.last_code = ERR_FILE_CORRUPT
+		_save.last_error = invalid_message
+		_stop_for_storage_error()
+		return false
 	return true
 
 
-func _on_player_state_changed() -> void:
+func _restore_logistics(state: Dictionary) -> bool:
+	return _logistics_system.deserialize(state, ItemRegistry.get_item)
+
+
+## 电网以存档中的绝对格为准，进入世界时只安排恢复任务，真正的扫描分摊到后续帧。
+func _load_power_state() -> bool:
+	var state := _save.read_power_state()
+	if _save.last_code != OK or _power_system.begin_restore(_save, state) != OK:
+		_stop_for_storage_error()
+		return false
+	return true
+
+
+func _on_bases_changed() -> void:
+	var target_slots := BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots
+	var overflow := _base_inventory.resize_slots(target_slots)
+	if not overflow.is_empty() and is_inside_tree():
+		var drop_cell := world_cell_at_view(player.position)
+		for stack in overflow:
+			if stack != null and stack.item != null and stack.amount > 0:
+				_drop_system.spawn_drop(drop_cell, stack.item, stack.amount)
+	_logistics_system.on_bases_changed()
+	if grid_overlay.visible:
+		grid_overlay.queue_redraw()
 	_save_player_state()
+
+
+func _on_player_state_changed() -> void:
+	if _suppress_player_autosave:
+		return
+	_save_player_state()
+
+
+## 建造事务提交已原子写入 player.save；同步内存库存时抑制一次信号回写，避免重复写盘。
+func _apply_player_build_payment(payment: Inventory.BuildPayment) -> void:
+	_suppress_player_autosave = true
+	hotbar.inventory.apply_build_payment(payment)
+	_suppress_player_autosave = false
 
 
 func _on_hotbar_selection_changed(_index: int) -> void:
@@ -594,10 +880,16 @@ func _on_hotbar_selection_changed(_index: int) -> void:
 
 
 func _save_player_state() -> void:
-	if not _player_save_ready or not _storage_error.is_empty():
+	if not _can_write_live_state():
 		return
-	if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, _base_inventory.serialize()) != OK:
-		_stop_for_storage_error()
+	if _save.write_player_state(
+		hotbar.inventory.serialize(),
+		hotbar.selected_index,
+		_base_inventory.serialize(),
+		_territory_system.serialize_sub_bases(),
+		_player_ground_pos()
+	) != OK:
+		_hold_for_save_retry()
 
 
 func _on_logistics_topology_changed() -> void:
@@ -605,17 +897,142 @@ func _on_logistics_topology_changed() -> void:
 
 
 func _save_logistics_state() -> void:
-	if not _player_save_ready or not _storage_error.is_empty():
+	if not _can_write_live_state():
 		return
 	var payload := _logistics_system.serialize()
 	_logistics_save_timer = -1.0
 	if _save.write_logistics_state(payload["nodes"], payload["next_order_id"]) != OK:
+		_hold_for_save_retry()
+
+
+func _on_farming_state_changed() -> void:
+	_save_farming_state()
+
+
+func _save_farming_state() -> void:
+	if not _can_write_live_state():
+		return
+	var payload := _farming_system.serialize()
+	_farming_save_timer = -1.0
+	if _save.write_farming_state(payload["saplings"], payload["farms"]) != OK:
+		_hold_for_save_retry()
+
+
+func _on_factory_state_changed() -> void:
+	_save_factory_state()
+
+
+func _save_factory_state() -> void:
+	if not _can_write_live_state():
+		return
+	var payload := _factory_system.serialize()
+	_factory_save_timer = -1.0
+	if _save.write_factory_state(payload["factories"], payload["turrets"], payload["unprotected_walls"]) != OK:
+		_hold_for_save_retry()
+
+
+## 旧档扫描未完成时保留原有的电网存档，避免用只含部分设备的快照覆盖它。
+func _save_power_state() -> void:
+	if not _can_write_live_state() or not _power_system.is_restore_complete():
+		return
+	_power_save_timer = -1.0
+	if _save.write_power_state(_power_system.serialize()) != OK:
+		_hold_for_save_retry()
+
+
+func _save_map_state() -> void:
+	if not _can_write_live_state():
+		return
+	_map_save_timer = -1.0
+	if _save.write_map_state(_map_system.serialize()) != OK:
+		_hold_for_save_retry()
+
+
+func _save_production_stats() -> void:
+	if not _can_write_live_state():
+		return
+	_stats_save_timer = -1.0
+	if _save.write_production_stats(_production_stats.serialize()) != OK:
+		_hold_for_save_retry()
+
+
+func _save_time_state() -> void:
+	if not _can_write_live_state():
+		return
+	_time_save_timer = -1.0
+	if _save.write_time_state(_day_night.day_count, _day_night.time_hours) != OK:
+		_hold_for_save_retry()
+
+
+func _can_write_live_state() -> bool:
+	# 无法读入的新区块从未加入活动状态。允许把已经验证的世界状态保存后退出，
+	# 此处只写子系统存档，待回滚的建造例外，必须先恢复其区块和扣料。
+	return _player_save_ready and not _save.build_recovery_pending and _save_write_error.is_empty()
+
+
+## 自动保存和手动保存走同一失败入口。暂停模拟以保留现场，修好存储条件后可以重试整次保存。
+func _hold_for_save_retry() -> void:
+	_save_write_error = _save.last_error
+	push_error(_save_write_error)
+	if not pause_menu.visible:
+		craft_panel.hide()
+		full_map_overlay.hide()
+		_open_pause_menu()
+	pause_menu.show_status(_save_write_error, true)
+
+
+## 已回滚的施工也要给玩家提示。若回滚未完成，重试保存会先恢复原区块再保存其他进度。
+func _on_build_storage_error() -> void:
+	if _save.build_recovery_pending:
 		_stop_for_storage_error()
+	_hold_for_save_retry()
+
+
+## 集中将玩家状态/站位、物流、农业、工业、探索位图、产量统计、昼夜时间与世界元数据全量写入磁盘。
+func save_all_state() -> bool:
+	if not _player_save_ready:
+		return false
+	if _save.build_recovery_pending:
+		if _save.recover_build_transaction() != OK:
+			_hold_for_save_retry()
+			return false
+		_storage_error = ""
+		set_physics_process(true)
+		player.set_physics_process(_movement_ready)
+	_save_write_error = ""
+	_save_player_state()
+	_save_logistics_state()
+	_save_farming_state()
+	_save_factory_state()
+	_save_power_state()
+	_save_map_state()
+	_save_production_stats()
+	_save_time_state()
+	if _can_write_live_state() and _save.touch_world_metadata() != OK:
+		_hold_for_save_retry()
+	return _can_write_live_state()
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_CLOSE_REQUEST or _exiting_world:
+		return
+	# 暂停菜单「退出」会在保存失败时阻断；用户直接叉掉窗口则尝试保存后无条件放行关闭。
+	if _player_save_ready:
+		save_all_state()
+	_exiting_world = true
+	var tree := get_tree()
+	if tree != null:
+		tree.paused = false
+		tree.set_auto_accept_quit(true)
+		tree.quit()
 
 
 func _exit_tree() -> void:
-	if _logistics_save_timer >= 0.0 or _logistics_system.pop_save_dirty():
-		_save_logistics_state()
+	var tree := get_tree()
+	if tree != null:
+		tree.paused = false
+		tree.set_auto_accept_quit(true)
+	# 退出通知和菜单在节点仍可用时保存。这里的子节点已开始退树，只还原 SceneTree 设置。
 
 
 ## 供工厂、仓库等建筑共用的占地校验（requires_floor 为 true 时要求占地内全部铺有地板）。
@@ -652,29 +1069,134 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event.physical_keycode == KEY_F4:
 		_depth_toggle_queued = not _depth_toggle_queued
 		get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_F7:
+		if time_scale < 15.0:
+			time_scale = 30.0
+		elif time_scale < 90.0:
+			time_scale = 120.0
+		else:
+			time_scale = 1.0
+		_day_night.time_scale = time_scale
+		_apply_day_night_lighting(false)
+		get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_F8:
+		_day_night.add_hours(2.0)
+		_apply_day_night_lighting(true)
+		get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_M:
+		if _is_interaction_ready() and not pause_menu.visible:
+			_toggle_full_map()
+			get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_Q:
+		if _is_interaction_ready() and not craft_panel.visible and not full_map_overlay.visible and not pause_menu.visible:
+			_try_drop_held_item_one()
+			_q_held = true
+			_q_repeat_timer = maxf(0.05, drop_key_initial_delay)
+			get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		if new_world_dialog.visible:
-			new_world_dialog.hide()
+		if full_map_overlay.visible:
+			full_map_overlay.hide()
 			get_viewport().set_input_as_handled()
 			return
 		if craft_panel.visible:
 			craft_panel.hide()
 			get_viewport().set_input_as_handled()
 			return
-	if not event is InputEventMouseButton or not event.pressed or craft_panel.visible or new_world_dialog.visible:
+		if not pause_menu.visible:
+			_open_pause_menu()
+			get_viewport().set_input_as_handled()
+			return
+	if not event is InputEventMouseButton or not event.pressed or craft_panel.visible or full_map_overlay.visible or pause_menu.visible:
 		return
-	if not _movement_ready or _is_ui_blocking(event.position):
+	if not _is_interaction_ready() or _is_ui_blocking(event.position):
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT and _can_reach_base() and _mouse_hits_base(event.position):
-		_mining_system.cancel_input()
-		craft_panel.open_panel()
-		get_viewport().set_input_as_handled()
+	if event.button_index == MOUSE_BUTTON_RIGHT:
+		if _can_reach_base() and _mouse_hits_base(event.position):
+			_mining_system.cancel_input()
+			hover_tooltip.clear_hover()
+			craft_panel.open_panel()
+			get_viewport().set_input_as_handled()
+		elif _try_handle_right_click_structure(event.position):
+			get_viewport().set_input_as_handled()
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		_mining_system.handle_left_pressed(event.position)
 		get_viewport().set_input_as_handled()
+
+
+func _open_pause_menu() -> void:
+	_mining_system.cancel_input()
+	_q_held = false
+	hover_tooltip.clear_hover()
+	var title_name := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
+	var detail := "种子 %d · 第 %d 天 %s" % [seed_value, _day_night.day_count, _day_night.format_clock()]
+	pause_menu.open_menu(title_name, detail)
+	get_tree().paused = true
+
+
+func _resume_from_pause() -> void:
+	if not _save_write_error.is_empty():
+		pause_menu.show_status("请先重试保存。\n%s" % _save_write_error, true)
+		return
+	pause_menu.close_menu()
+	get_tree().paused = false
+
+
+func _on_pause_save_pressed() -> void:
+	if save_all_state():
+		var clock_str := Time.get_time_string_from_system()
+		if _storage_error.is_empty():
+			pause_menu.show_status("已保存 · %s" % clock_str, false)
+		else:
+			pause_menu.show_status("已保存当前进度。区块加载仍暂停。\n%s" % _storage_error, true)
+	else:
+		pause_menu.show_status(_save_failure_message(), true)
+
+
+func _save_failure_message() -> String:
+	if not _save_write_error.is_empty():
+		return _save_write_error
+	return _storage_error if not _storage_error.is_empty() else "世界尚未加载完成，无法保存"
+
+
+## 未完成读档时没有可安全保存的游戏进度，可以返回菜单。已进入的世界必须保存成功后才能退出。
+func _prepare_world_exit() -> bool:
+	if not _player_save_ready or save_all_state():
+		return true
+	if not pause_menu.visible:
+		_open_pause_menu()
+	pause_menu.show_status(_save_failure_message(), true)
+	return false
+
+
+func _on_pause_exit_pressed() -> void:
+	if not _prepare_world_exit():
+		return
+	_exiting_world = true
+	var error := get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
+	if error != OK:
+		_exiting_world = false
+		pause_menu.show_status("无法返回开始界面（%s）" % error_string(error), true)
+
+
+func _try_handle_right_click_structure(screen_position: Vector2) -> bool:
+	var cell := world_cell_at_screen(screen_position)
+	if not _mining_system.can_reach_cell(cell):
+		return false
+	var st := _build_system.get_structure_view(cell)
+	if st == null:
+		return false
+	if BuildSystem.is_factory_structure(st.structure_id):
+		if _factory_system.toggle_factory_paused(st.cell):
+			_update_hover_tooltip(0.0)
+			return true
+	elif st.structure_id == BuildSystem.StructureId.STONE_WALL:
+		if _factory_system.toggle_wall_protection(st.cell):
+			_update_hover_tooltip(0.0)
+			return true
+	return false
 
 
 func _input(event: InputEvent) -> void:
@@ -704,17 +1226,25 @@ func world_cell_at_screen(screen_position: Vector2) -> Vector2i:
 
 
 func _mouse_hits_base(screen_position: Vector2) -> bool:
-	if Generator.BASE_FOOTPRINT.has_point(world_cell_at_screen(screen_position)):
-		return true
-	# 点击立绘时撤销相机、近大远小和信标的放大倍率，再检查本体的非透明像素。
+	var cell := world_cell_at_screen(screen_position)
+	var st := _build_system.get_structure_view(cell)
+	if st != null and st.structure_id == BuildSystem.StructureId.SUB_BASE:
+		return _mining_system.can_reach_cell(cell)
+	if _spawn_base == null:
+		return false
+	if Generator.BASE_FOOTPRINT.has_point(cell):
+		return _mining_system.can_reach_local_ground(_local_ground(Generator.BASE_CENTER))
+	# 点击主信标立绘时撤销相机、近大远小和放大倍率，检查本体非透明像素。
 	var sprite_position := _base_beacon_screen_transform().affine_inverse() * screen_position
-	return _spawn_base.beacon.get_rect().has_point(sprite_position) and _spawn_base.beacon.is_pixel_opaque(sprite_position)
+	if _spawn_base.beacon.get_rect().has_point(sprite_position) and _spawn_base.beacon.is_pixel_opaque(sprite_position):
+		return _mining_system.can_reach_local_ground(_local_ground(Generator.BASE_CENTER))
+	return false
 
 
 func _can_reach_base() -> bool:
-	if _spawn_base == null or not _is_interaction_ready():
+	if not _is_interaction_ready():
 		return false
-	return _mining_system.can_reach_local_ground(_local_ground(Generator.BASE_CENTER))
+	return _territory_system.can_player_reach_any_base(_player_ground_pos(), interaction_range_cells * Generator.CELL_SIZE)
 
 
 ## 先查内存或存档中的天然地表。未探索处按种子临时采样，只做查询时不增加存档和场景节点。
@@ -890,7 +1420,21 @@ func _process(delta: float) -> void:
 		if _data_queue.is_empty() or (i > 0 and Time.get_ticks_usec() >= deadline):
 			break
 		var coordinate: Vector2i = _data_queue.pop_back()
+		if _data.has(coordinate):
+			continue
 		if not _load_streaming_chunk(coordinate):
+			# 磁盘写入恢复后，从原本排在最前面的区块继续，避免出现永久加载空洞。
+			_data_queue.append(coordinate)
+			return
+	if not _power_system.is_restore_complete():
+		# 使用已有的分帧块数，直接复用在内存中的区块。远处只读数据，不创建场景节点。
+		if _power_system.advance_restore(data_chunks_per_frame, _get_data_chunk, _build_system.find_power_roots) != OK:
+			if _power_system.last_restore_write_failed:
+				_hold_for_save_retry()
+			else:
+				_stop_for_storage_error()
+			return
+		if get_tree().paused:
 			return
 	for i in range(view_chunks_per_frame):
 		if _view_queue.is_empty():
@@ -904,12 +1448,34 @@ func _process(delta: float) -> void:
 	if not _movement_ready and _spawn_area_ready():
 		_movement_ready = true
 		player.set_physics_process(true)
+	_update_day_night(delta)
 	_update_atmosphere()
 	_sync_player_shadow()
 	_update_base_beam()
 	if _movement_ready:
-		_collected_total += _drop_system.collect_near(player.position, hotbar.inventory)
-	_power_system.advance(delta)
+		_drop_system.collect_near(player.position, hotbar.inventory)
+	if _power_system.is_restore_complete():
+		_power_system.advance(delta)
+		_farming_system.advance(delta)
+		_factory_system.advance(delta)
+	if _power_system.pop_save_dirty() and _power_save_timer < 0.0:
+		_power_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _power_save_timer >= 0.0:
+		_power_save_timer -= delta
+		if _power_save_timer <= 0.0:
+			_save_power_state()
+	if _farming_system.pop_save_dirty() and _farming_save_timer < 0.0:
+		_farming_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _farming_save_timer >= 0.0:
+		_farming_save_timer -= delta
+		if _farming_save_timer <= 0.0:
+			_save_farming_state()
+	if _factory_system.pop_save_dirty() and _factory_save_timer < 0.0:
+		_factory_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _factory_save_timer >= 0.0:
+		_factory_save_timer -= delta
+		if _factory_save_timer <= 0.0:
+			_save_factory_state()
 	_logistics_system.advance(delta)
 	if _logistics_system.pop_save_dirty() and _logistics_save_timer < 0.0:
 		_logistics_save_timer = LOGISTICS_SAVE_DEBOUNCE
@@ -919,9 +1485,230 @@ func _process(delta: float) -> void:
 			_save_logistics_state()
 	_drop_system.advance(delta)
 	_mining_system.advance(delta)
+	var pad_preview := _mining_system.get_factory_pad_preview()
+	if bool(pad_preview.get("visible", false)) or pad_preview != _last_pad_preview:
+		_last_pad_preview = pad_preview
+		factory_lines.queue_redraw()
+	_process_q_drop_repeat(delta)
+	_update_map_exploration()
+	_map_system.process_bake_budget(8)
+	if _map_system.pop_save_dirty() and _map_save_timer < 0.0:
+		_map_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _map_save_timer >= 0.0:
+		_map_save_timer -= delta
+		if _map_save_timer <= 0.0:
+			_save_map_state()
+	_production_stats.advance(delta)
+	if _production_stats.pop_save_dirty() and _stats_save_timer < 0.0:
+		_stats_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _stats_save_timer >= 0.0:
+		_stats_save_timer -= delta
+		if _stats_save_timer <= 0.0:
+			_save_production_stats()
+	_update_map_views(delta)
+	if _teleport_fx_timer > 0.0:
+		_teleport_fx_timer = maxf(0.0, _teleport_fx_timer - delta)
+		power_arcs.queue_redraw()
+	_update_hover_tooltip(delta)
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
 	_update_hud()
+
+
+func _process_q_drop_repeat(delta: float) -> void:
+	if not _q_held or not _is_interaction_ready() or craft_panel.visible or full_map_overlay.visible or pause_menu.visible:
+		_q_held = false
+		return
+	if not Input.is_physical_key_pressed(KEY_Q):
+		_q_held = false
+		return
+	_q_repeat_timer -= delta
+	while _q_repeat_timer <= 0.0:
+		_q_repeat_timer += maxf(0.03, drop_key_repeat_interval)
+		if not _try_drop_held_item_one():
+			_q_held = false
+			break
+
+
+func _try_drop_held_item_one() -> bool:
+	var item := hotbar.get_selected_item()
+	if item == null:
+		return false
+	var consumed := hotbar.inventory.try_consume_at(hotbar.selected_index, 1)
+	if consumed == null:
+		return false
+	var origin_ground := _player_ground_pos()
+	var dir := _pick_player_drop_direction(origin_ground)
+	_drop_system.spawn_player_drop(origin_ground, consumed, dir, player_drop_pickup_delay)
+	player.play_use(dir)
+	return true
+
+
+func _pick_player_drop_direction(origin_ground: Vector2) -> Vector2:
+	var viewport := get_viewport()
+	var mouse := viewport.get_mouse_position()
+	if viewport.get_visible_rect().has_point(mouse) and not _is_ui_blocking(mouse):
+		var visual_pos := get_canvas_transform().affine_inverse() * mouse
+		var mouse_ground := _local_origin_pixels() + _projection.view_to_ground(_projection.unproject_drawn(visual_pos))
+		var delta := mouse_ground - origin_ground
+		if delta.length_squared() > 16.0:
+			return delta.normalized()
+	return Vector2(1.0 if player_sprite.flip_h else -1.0, -0.4 if player.facing_back else 0.4).normalized()
+
+
+func _open_full_map() -> void:
+	_mining_system.cancel_input()
+	_q_held = false
+	hover_tooltip.clear_hover()
+	craft_panel.hide()
+	_teleport_error = ""
+	full_map_overlay.show()
+	full_map_canvas.center_on_player()
+	_refresh_full_map_status("")
+
+
+func _toggle_full_map() -> void:
+	if full_map_overlay.visible:
+		full_map_overlay.hide()
+	else:
+		_open_full_map()
+
+
+func _on_full_map_hover_changed(text: String) -> void:
+	_refresh_full_map_status(text)
+
+
+func _refresh_full_map_status(hover_text: String) -> void:
+	if full_map_status == null:
+		return
+	if not _teleport_error.is_empty():
+		full_map_status.text = _teleport_error
+		return
+	if not hover_text.is_empty():
+		full_map_status.text = hover_text
+		return
+	var p_cell := world_cell_at_view(player.position)
+	var cur := _territory_system.get_teleport_base_at(p_cell)
+	if bool(cur.get("valid", false)):
+		full_map_status.text = "当前处于%s传送区 · 点击地图他座基地即可传送" % String(cur["name"])
+	else:
+		full_map_status.text = "左键拖动 · 滚轮缩放（进入主基地柱内或分基地 3 格内可传送）"
+
+
+func _update_map_views(delta: float) -> void:
+	var p_ground := _player_ground_pos()
+	var p_cell_float := p_ground / float(Generator.CELL_SIZE)
+	var p_cell := Vector2i(floori(p_cell_float.x), floori(p_cell_float.y))
+	var cur_base := _territory_system.get_teleport_base_at(p_cell)
+	minimap_canvas.set_runtime_state(delta, p_cell_float, cur_base)
+	full_map_canvas.set_runtime_state(delta, p_cell_float, cur_base)
+	if full_map_overlay.visible and full_map_canvas._hovered_base.is_empty() and not full_map_canvas._hover_pixel_ready:
+		_refresh_full_map_status("")
+
+
+## 按当前帧实际相机视口四角的逆投影世界格矩形外扩一圈逐格点亮探索迷雾。
+func _update_map_exploration() -> void:
+	if not _movement_ready:
+		return
+	var viewport := get_viewport()
+	if viewport == null:
+		return
+	var vis_rect := viewport.get_visible_rect()
+	if vis_rect.size.x <= 0.0 or vis_rect.size.y <= 0.0:
+		return
+	var tl := world_cell_at_screen(vis_rect.position)
+	var tr := world_cell_at_screen(Vector2(vis_rect.end.x, vis_rect.position.y))
+	var bl := world_cell_at_screen(Vector2(vis_rect.position.x, vis_rect.end.y))
+	var br := world_cell_at_screen(vis_rect.end)
+	var min_x := mini(mini(tl.x, tr.x), mini(bl.x, br.x))
+	var min_y := mini(mini(tl.y, tr.y), mini(bl.y, br.y))
+	var max_x := maxi(maxi(tl.x, tr.x), maxi(bl.x, br.x))
+	var max_y := maxi(maxi(tl.y, tr.y), maxi(bl.y, br.y))
+	var margin := maxi(0, map_explore_margin_cells)
+	var reveal_rect := Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1).grow(margin)
+	if reveal_rect == _last_explore_rect:
+		return
+	_last_explore_rect = reveal_rect
+	_map_system.reveal_cell_rect(reveal_rect, mini(3, margin))
+
+
+## 在基地之间执行跨区块安全瞬间传送：需位于主基地柱内或分基地 3 格内，目标基地优先落在安全通路格。
+func teleport_to_base(base_info: Dictionary) -> void:
+	if not _is_interaction_ready() or base_info.is_empty():
+		return
+	var p_cell := world_cell_at_view(player.position)
+	var cur_base := _territory_system.get_teleport_base_at(p_cell)
+	if not bool(cur_base.get("valid", false)):
+		return
+	if String(base_info.get("id", "")) == String(cur_base.get("id", "")):
+		return
+	_teleport_error = ""
+
+	var target_is_main := bool(base_info.get("is_main", false))
+	var target_base_cell := Vector2i.ZERO if target_is_main else (base_info["cell"] as Vector2i)
+	var center_chunk := Generator.BASE_CHUNK if target_is_main else Generator.cell_to_chunk(target_base_cell)
+	if not _preload_teleport_neighborhood(center_chunk):
+		return
+
+	var candidate: Variant = TerritorySystem.find_teleport_landing_cell(target_is_main, target_base_cell, _build_system.is_cell_blocked)
+	if candidate == null:
+		# 一次失败的跨地图预读不能扩大常驻窗口。已经落盘的新区块仍由原规则管理。
+		for coordinate: Vector2i in _data.keys():
+			if not _data_window.has_point(coordinate):
+				_data.erase(coordinate)
+		_teleport_error = "传送取消：目标基地附近没有可用的落脚格。"
+		_refresh_full_map_status("")
+		return
+	var dest_cell: Vector2i = candidate
+	var dest_chunk := Generator.cell_to_chunk(dest_cell)
+	# 落脚格可跨过基地所在的区块边缘，补齐实际落点的邻区后才卸载原位置。
+	if dest_chunk != center_chunk and not _preload_teleport_neighborhood(dest_chunk):
+		return
+
+	full_map_overlay.hide()
+	craft_panel.hide()
+	hover_tooltip.clear_hover()
+	_mining_system.cancel_input()
+	_q_held = false
+
+	_origin_chunk = dest_chunk
+	_player_chunk = dest_chunk
+	_view_window = Rect2i()
+	_view_queue.clear()
+	for active_coord: Vector2i in _active.keys():
+		_remove_view(active_coord)
+
+	_refresh_data_window()
+	_refresh_view_window()
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var c_coord := dest_chunk + Vector2i(dx, dy)
+			if _data.has(c_coord) and not _active.has(c_coord):
+				_add_view(c_coord, _data[c_coord])
+	_view_queue = _farthest_first(_view_window, _active)
+
+	player.position = view_at_world_cell(dest_cell)
+	player.velocity = Vector2.ZERO
+	player.reset_physics_interpolation()
+	_camera_current = player.position + _camera_framing
+	_camera_previous = _camera_current
+	_update_camera()
+	_reposition_scene()
+	_last_explore_rect = Rect2i()
+	_boundary_dirty = true
+	_update_streaming_boundary()
+	_teleport_fx_timer = 0.50
+	_teleport_fx_cell = dest_cell
+	power_arcs.queue_redraw()
+
+
+func _preload_teleport_neighborhood(center_chunk: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var coordinate := center_chunk + Vector2i(dx, dy)
+			if not _data.has(coordinate) and not _load_streaming_chunk(coordinate):
+				return false
+	return true
 
 
 func _load_streaming_chunk(coordinate: Vector2i) -> bool:
@@ -935,14 +1722,14 @@ func _load_streaming_chunk(coordinate: Vector2i) -> bool:
 			# 旧地形、建设字段、已破坏记录以原档为准。补石结果写盘成功后才进入运行时。
 			_generator.place_rocks(data)
 			if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
-				_stop_for_storage_error()
+				_hold_for_save_retry()
 				return false
 			_retrofitted_chunks += 1
 		_saved_loads += 1
 	else:
 		data = _generator.generate_chunk(coordinate)
 		if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
-			_stop_for_storage_error()
+			_hold_for_save_retry()
 			return false
 		_new_chunks += 1
 	_data[coordinate] = data
@@ -958,7 +1745,9 @@ func _stop_for_storage_error() -> void:
 	beam_anchor.hide()
 	base_beam.hide()
 	craft_panel.hide()
-	new_world_dialog.hide()
+	hover_tooltip.clear_hover()
+	full_map_overlay.hide()
+	_q_held = false
 	_update_hud()
 
 
@@ -980,8 +1769,7 @@ func _physics_process(delta: float) -> void:
 	# 物理帧里的景深切换、原点迁移和旧实例回收也会改变边界，须在下一次角色移动前更新。
 	_update_streaming_boundary()
 	if _movement_ready:
-		_update_drop_test(delta)
-		_collected_total += _drop_system.collect_near(player.position, hotbar.inventory)
+		_drop_system.collect_near(player.position, hotbar.inventory)
 	_camera_previous = _camera_current
 	var weight := 1.0 - exp(-player.camera_follow_speed * delta)
 	_camera_current = _camera_current.lerp(player.position + _camera_framing, weight)
@@ -1039,6 +1827,89 @@ func _update_atmosphere() -> void:
 	_visuals.update_atmosphere(_projection.view_center, _projection.view_height)
 
 
+func _update_day_night(delta: float) -> void:
+	_day_night.advance(delta)
+	if _day_night.pop_save_dirty() and _time_save_timer < 0.0:
+		_time_save_timer = LOGISTICS_SAVE_DEBOUNCE
+	if _time_save_timer >= 0.0:
+		_time_save_timer -= delta
+		if _time_save_timer <= 0.0:
+			_save_time_state()
+	_apply_day_night_lighting(false)
+
+
+func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
+	var sample := _day_night.sample_lighting()
+	_current_lighting = sample
+	_visuals.apply_time_lighting(sample)
+	if world_modulate != null:
+		world_modulate.color = sample["ambient_light"]
+
+	if base_beam != null and base_beam.material is ShaderMaterial:
+		(base_beam.material as ShaderMaterial).set_shader_parameter("beam_intensity", float(sample["beam_intensity"]))
+	if player != null and player.has_node("Shadow"):
+		var player_contact := player.get_node("Shadow") as Polygon2D
+		player_contact.color = Color(_visuals.shadow_color.r, _visuals.shadow_color.g, _visuals.shadow_color.b, _visuals.contact_shadow_opacity)
+
+	var shadow_moved := force_shadow_refresh or (
+		absf(_visuals.shadow_slant - _last_shadow_slant) > 0.004
+		or absf(_visuals.shadow_length - _last_shadow_length) > 0.004
+		or absf(_visuals.shadow_opacity - _last_shadow_opacity) > 0.01
+	)
+	if shadow_moved:
+		_last_shadow_slant = _visuals.shadow_slant
+		_last_shadow_length = _visuals.shadow_length
+		_last_shadow_opacity = _visuals.shadow_opacity
+		for chunk_view: ChunkView in _active.values():
+			for prop: WorldVisuals.PropView in chunk_view.props.values():
+				_visuals.update_prop_shadow_transform(prop, _projection.y_scale)
+		_build_system.refresh_shadow_transforms()
+		if _player_shadow != null:
+			if depth_enabled:
+				_player_shadow.transform = _visuals.shadow_transform(Vector2.ZERO, _projection.y_scale) * player_sprite.transform
+			else:
+				_player_shadow.transform = Transform2D(Vector2(0.90, 0.0), Vector2(-0.58, -0.30), Vector2.ZERO) * player_sprite.transform
+			_player_shadow.reset_physics_interpolation()
+		if contacts != null:
+			contacts.queue_redraw()
+
+	var glow := float(sample["night_glow"])
+	_update_night_point_lights(glow)
+	if time_badge != null:
+		time_badge.set_time_display(
+			_day_night.day_count,
+			_day_night.format_clock(),
+			_day_night.get_phase_label(),
+			_day_night.is_daytime(),
+			_day_night.time_hours,
+			_day_night.time_scale
+		)
+
+
+func _update_night_point_lights(glow: float) -> void:
+	if night_lights == null or camera == null:
+		return
+	var view_extent := Vector2(get_viewport_rect().size) / camera.zoom
+	var cam_center := camera.get_screen_center_position()
+	if glow <= 0.01 or not _day_night.night_lights_enabled:
+		var empty_lights: Array[Dictionary] = []
+		_day_night.update_point_lights(_projection, _projection.y_scale, cam_center, view_extent, empty_lights, glow)
+		return
+	var lights: Array[Dictionary] = []
+	if _spawn_base != null:
+		lights.append({
+			"view_pos": _spawn_base.position,
+			"radius": 178.0,
+			"height": 50.0,
+			"energy": 1.45,
+			"priority": 100,
+			"color": Color(0.26, 0.90, 1.0, 1.0),
+			"phase": 1.2,
+		})
+	_build_system.collect_night_lights(lights)
+	_day_night.update_point_lights(_projection, _projection.y_scale, cam_center, view_extent, lights, glow)
+
+
 func _sync_player_shadow() -> void:
 	_player_shadow.animation = player_sprite.animation
 	_player_shadow.frame = player_sprite.frame
@@ -1061,6 +1932,7 @@ func _reposition_scene() -> void:
 	_boundary_dirty = true
 	contacts.queue_redraw()
 	logistics_lines.queue_redraw()
+	factory_lines.queue_redraw()
 	power_arcs.queue_redraw()
 	grid_overlay.queue_redraw()
 
@@ -1120,8 +1992,22 @@ func _draw_logistics_lines() -> void:
 	_logistics_system.draw_logistics(logistics_lines)
 
 
+func _draw_factory_lines() -> void:
+	_factory_system.draw_factory_lines(factory_lines, _mining_system.get_factory_pad_preview())
+
+
 func _draw_power_arcs() -> void:
 	_power_system.draw_power_arcs(power_arcs)
+	if _teleport_fx_timer > 0.0:
+		var t := 1.0 - clampf(_teleport_fx_timer / 0.50, 0.0, 1.0)
+		var base_view := _projection.ground_to_view(_local_ground(_teleport_fx_cell) + Vector2(0.5, 0.5) * float(Generator.CELL_SIZE))
+		var weight := _projection.drawn_scale_at(base_view.y)
+		var center := _projection.project_drawn(base_view)
+		var r1 := lerpf(6.0, 28.0, t) * weight
+		var r2 := lerpf(2.0, 18.0, t) * weight
+		var alpha := (1.0 - t) * 0.90
+		power_arcs.draw_arc(center, r1, 0.0, TAU, 24, Color(0.28, 0.95, 1.0, alpha), 2.0 * weight)
+		power_arcs.draw_arc(center, r2, 0.0, TAU, 20, Color(0.84, 0.99, 1.0, alpha), 1.4 * weight)
 
 
 func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
@@ -1153,6 +2039,7 @@ func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
 	for view_item: BuildSystem.StructureView in _build_system.get_chunk_structures(coordinate):
 		_mining_system.sync_structure_wear_on_load(view_item)
 	_drop_system.on_chunk_activated(coordinate, Generator.SIDE)
+	_map_system.mark_chunk_dirty(coordinate)
 	_boundary_dirty = true
 	contacts.queue_redraw()
 
@@ -1256,21 +2143,14 @@ func _commit_natural_removal(prop: WorldVisuals.PropView) -> bool:
 		chunk_view.solid_props.erase(prop)
 	_visuals.remove_prop(prop, objects, shadows)
 	_build_system.on_nature_removed(prop.placement.cells)
+	var fp := prop.placement.cells
+	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
+		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
+			_map_system.mark_chunk_dirty(Vector2i(cx, cy))
 	contacts.queue_redraw()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
 	return true
-
-
-func _update_drop_test(delta: float) -> void:
-	if not drop_test_enabled:
-		return
-	var interval := maxf(0.05, drop_test_interval)
-	_drop_test_elapsed += delta
-	var ticks := floori(_drop_test_elapsed / interval)
-	if ticks > 0:
-		_drop_test_elapsed -= ticks * interval
-		_drop_system.spawn_drop(DROP_TEST_CELL, WOOD as ItemDefinition, ticks * drop_test_amount)
 
 
 func _create_ground(coordinate: Vector2i, data: Generator.Chunk) -> ColorRect:
@@ -1378,7 +2258,8 @@ func _set_base_visual_bounds() -> void:
 
 func _update_hud() -> void:
 	var perspective_label := "开" if _perspective_rate() > 0.0 else "关"
-	var text := "种子 %d   ·   丛林   ·   F2 透视%s   ·   F3 区块   ·   F4 景深" % [seed_value, perspective_label]
+	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
+	var text := "%s（种子 %d）   ·   F2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, perspective_label]
 	if not _storage_error.is_empty():
 		text += "\n区块存档错误。加载暂停，详见 Output。"
 	elif not _movement_ready:
@@ -1387,6 +2268,9 @@ func _update_hud() -> void:
 		text += "\n可移动 · 加载区块 %d/%d" % [_data.size(), DATA_COUNT]
 	if grid_overlay.visible:
 		var cell := world_cell_at_view(player.position)
+		text += "\n第 %d 天 %s（%s）   倍速 ×%.0f   日照侧 %.2f   影斜 %.2f   影长 %.2f" % [
+			_day_night.day_count, _day_night.format_clock(), _day_night.get_phase_label(),
+			_day_night.time_scale, _visuals.sun_side, _visuals.shadow_slant, _visuals.shadow_length]
 		text += "\n格 %s   区块 %s   数据 %d/%d   场景 %d" % [
 			cell, _player_chunk, _data.size(), DATA_COUNT, _active.size()]
 		text += "   显示原点 %s" % _origin_chunk
@@ -1394,11 +2278,143 @@ func _update_hud() -> void:
 		if interaction_cursor.visible:
 			var target_cell := world_cell_at_screen(get_viewport().get_mouse_position())
 			text += _mining_system.format_target_debug(target_cell)
-		if drop_test_enabled:
-			var on_ground := _drop_system.total_amount_near(DROP_TEST_CELL, 1)
-			text += "\n测试格 %s   附近地上 %d   已捡 %d" % [DROP_TEST_CELL, on_ground, _collected_total]
 	if seed_label.text != text:
 		seed_label.text = text
+
+
+func _update_hover_tooltip(delta: float) -> void:
+	if hover_tooltip == null:
+		return
+	var viewport := get_viewport()
+	var mouse := viewport.get_mouse_position()
+	var vp_size := viewport.get_visible_rect().size
+	if not _is_interaction_ready() or not viewport.get_visible_rect().has_point(mouse) or _is_ui_blocking(mouse):
+		hover_tooltip.clear_hover()
+		return
+	var info := _build_hover_info(mouse)
+	if info.is_empty():
+		hover_tooltip.clear_hover()
+		return
+	hover_tooltip.update_hover(delta, mouse, vp_size, String(info["key"]), String(info["title"]), String(info["body"]))
+
+
+func _build_hover_info(screen_position: Vector2) -> Dictionary:
+	var visual_pos := get_canvas_transform().affine_inverse() * screen_position
+	var unproj := _projection.unproject_drawn(visual_pos)
+	var world_ground := _local_origin_pixels() + _projection.view_to_ground(unproj)
+	var drop_info := _drop_system.find_drop_near_ground(world_ground, 18.0)
+	if not drop_info.is_empty():
+		return {
+			"key": "drop:%d" % int(drop_info["id"]),
+			"title": "%s ×%d" % [String(drop_info["name"]), int(drop_info["amount"])],
+			"body": "地面掉落物（走近自动拾取）",
+		}
+
+	var cell := world_cell_at_view(unproj)
+	if _spawn_base != null:
+		var hit_beacon := false
+		var sprite_position := _base_beacon_screen_transform().affine_inverse() * screen_position
+		if _spawn_base.beacon.get_rect().has_point(sprite_position) and _spawn_base.beacon.is_pixel_opaque(sprite_position):
+			hit_beacon = true
+		if Generator.BASE_FOOTPRINT.has_point(cell) or cell in Generator.BASE_PILLAR_CELLS or hit_beacon:
+			var used := _base_inventory.used_slot_count()
+			var cap := _base_inventory.slots.size()
+			return {
+				"key": "main_base",
+				"title": "主基地信标",
+				"body": "共享仓库：%d/%d 格 · 领地：%d×%d 区块\n8 格内右键打开工坊与仓库（下方含 2×2 石砖底板）" % [
+					used, cap, _territory_system.territory_chunks_side, _territory_system.territory_chunks_side
+				],
+			}
+
+	var st := _build_system.get_structure_view(cell)
+	if st != null:
+		var profile := _mining_system.get_structure_profile(st.structure_id)
+		var max_hp := int(profile["max_health"])
+		var cur_hp := _mining_system.get_structure_health(st.cell, max_hp)
+		var item_def := BuildSystem.item_for_structure_id(st.structure_id)
+		var title := "成熟树木" if st.structure_id == BuildSystem.StructureId.GROWN_TREE else (item_def.display_name if item_def != null else "玩家设施")
+		var lines: Array[String] = ["耐久：%.0f / %d" % [cur_hp, max_hp]]
+		var p_info := _power_system.get_node_debug_text(st.cell)
+		if not p_info.is_empty():
+			lines.append(p_info)
+		var l_info := _logistics_system.get_node_debug_text(st.cell)
+		if not l_info.is_empty():
+			lines.append(l_info)
+		if st.structure_id == BuildSystem.StructureId.SAPLING:
+			lines.append(_farming_system.get_sapling_debug_text(st.cell))
+		elif st.structure_id == BuildSystem.StructureId.TREE_FARM:
+			lines.append(_farming_system.get_farm_debug_text(st.cell))
+		elif st.structure_id == BuildSystem.StructureId.SUB_BASE:
+			lines.append("共享仓库：%d/%d 格（+5格） · 领地：%d×%d 区块" % [
+				_base_inventory.used_slot_count(), _base_inventory.slots.size(),
+				_territory_system.territory_chunks_side, _territory_system.territory_chunks_side
+			])
+			lines.append("8 格内右键打开共享工坊与仓库")
+		var f_info := _factory_system.get_debug_text(st.cell)
+		if not f_info.is_empty():
+			lines.append(f_info)
+		return {
+			"key": "st:%d:%d:%d" % [st.cell.x, st.cell.y, st.structure_id],
+			"title": title,
+			"body": "\n".join(lines),
+		}
+
+	var prop: WorldVisuals.PropView = _active_prop_at(cell)
+	if prop != null:
+		var p_prof := _mining_system.get_prop_profile(prop.placement.kind)
+		var p_max := int(p_prof["max_health"])
+		var p_hp := _mining_system.get_prop_health(prop.placement.cells.position, p_max)
+		var p_name := "自然植物"
+		var p_drop := ""
+		match prop.placement.kind:
+			Layout.Kind.SMALL_TREE:
+				p_name = "小树"
+				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.small_tree_wood
+			Layout.Kind.LARGE_TREE:
+				p_name = "大树"
+				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.large_tree_wood
+			Layout.Kind.SMALL_ROCK:
+				p_name = "小石头"
+				p_drop = "掉落 %d 石头" % _mining_system.small_rock_stone
+			Layout.Kind.LARGE_ROCK:
+				p_name = "大石头"
+				p_drop = "掉落 %d 石头" % _mining_system.large_rock_stone
+			Layout.Kind.GRASS:
+				p_name = "丛林草丛"
+				p_drop = "左键一键清除，无碰撞"
+		return {
+			"key": "prop:%d:%d:%d" % [prop.placement.cells.position.x, prop.placement.cells.position.y, prop.placement.kind],
+			"title": p_name,
+			"body": "血量：%.0f / %d\n%s" % [p_hp, p_max, p_drop],
+		}
+
+	var deposit := _build_system.get_deposit_view(cell)
+	if deposit != null:
+		if deposit.kind == Generator.DepositKind.COPPER_ORE:
+			return {
+				"key": "dep:%d:%d:copper" % [cell.x, cell.y],
+				"title": "无限铜矿脉",
+				"body": "手挖必出铜矿；放置初级开采器通电可自动产出（2/3 石 + 1/3 铜）",
+			}
+		return {
+			"key": "dep:%d:%d:crystal" % [cell.x, cell.y],
+			"title": "无限蓝水晶",
+			"body": "不可破坏 · 在其上放置发电机可为电网供能（每台供 5 台装置）",
+		}
+
+	var c_state := _build_system.get_cell_state(cell)
+	if c_state["floor_id"] != BuildSystem.FloorId.NONE:
+		var floor_item := BuildSystem.item_for_floor_id(c_state["floor_id"])
+		var floor_name := floor_item.display_name if floor_item != null else "地板"
+		var f_hp := _mining_system.get_floor_health(cell)
+		return {
+			"key": "floor:%d:%d:%d" % [cell.x, cell.y, int(c_state["floor_id"])],
+			"title": floor_name,
+			"body": "耐久：%.0f / %d · 可作为分基地或 4×4 工厂底座" % [f_hp, _mining_system.floor_health],
+		}
+
+	return {}
 
 
 func _draw_grid() -> void:
@@ -1432,17 +2448,51 @@ func _draw_grid() -> void:
 			var color := Color(1.0, 0.62, 0.32, 0.78) if view.placement.is_solid() else Color(0.38, 0.87, 0.46, 0.45)
 			_draw_cell_rect(view.placement.cells, color)
 	_build_system.draw_debug_overlay(grid_overlay, area)
+	_draw_rect_list_bounds(area, _territory_system.get_all_territory_rects(), Color(0.24, 0.86, 0.94, 0.65))
+	_draw_rect_list_bounds(area, _territory_system.get_all_factory_rects(), Color(0.42, 0.64, 0.98, 0.55))
+	if interaction_cursor.visible:
+		var hover_cell := world_cell_at_screen(get_viewport().get_mouse_position())
+		var hover_st := _build_system.get_structure_view(hover_cell)
+		if hover_st != null and BuildSystem.is_factory_structure(hover_st.structure_id):
+			var supply_rects: Array[Rect2i] = [_factory_system.supply_rect_for_factory(hover_st.cell)]
+			_draw_rect_list_bounds(area, supply_rects, Color(0.32, 0.78, 1.0, 0.72))
+	for absorb_rect: Rect2i in _territory_system.get_all_base_absorb_rects(base_absorb_radius):
+		if area.intersects(absorb_rect):
+			_draw_cell_rect(absorb_rect, Color(0.50, 0.92, 0.58, 0.45))
 	if _spawn_base != null:
-		_draw_cell_rect(_logistics_system.get_base_absorb_rect(), Color(0.50, 0.92, 0.58, 0.45))
 		_draw_cell_rect(Generator.BASE_FOOTPRINT, Color(0.41, 0.91, 0.88, 0.96))
 		for pillar_cell in Generator.BASE_PILLAR_CELLS:
 			_draw_cell_rect(Rect2i(pillar_cell, Vector2i.ONE), Color(0.41, 0.91, 0.88, 0.78))
 	_draw_cell_rect(Rect2i(world_cell_at_view(player.position), Vector2i.ONE), Color(0.42, 0.80, 1.0, 0.85))
-	if drop_test_enabled and area.has_point(DROP_TEST_CELL):
-		_draw_cell_rect(Rect2i(DROP_TEST_CELL, Vector2i.ONE), Color(0.98, 0.82, 0.34, 0.9))
 	if streaming_edges.shape != null:
 		# 红线标记暂时挡住未就绪区域的物理边缘，便于用低加载预算复验。
 		grid_overlay.draw_multiline(_boundary_shape.segments, Color(0.96, 0.33, 0.31, 0.85), 2.0)
+
+
+func _draw_rect_list_bounds(area: Rect2i, rects: Array[Rect2i], border_color: Color) -> void:
+	var safe := area.grow(1)
+	for rect: Rect2i in rects:
+		if not rect.intersects(safe):
+			continue
+		var x0 := maxi(rect.position.x, safe.position.x)
+		var x1 := mini(rect.end.x, safe.end.x)
+		var y0 := maxi(rect.position.y, safe.position.y)
+		var y1 := mini(rect.end.y, safe.end.y)
+		if rect.position.y >= safe.position.y and rect.position.y <= safe.end.y and x0 < x1:
+			_draw_ground_segment(Vector2(x0, rect.position.y), Vector2(x1, rect.position.y), border_color)
+		if rect.end.y >= safe.position.y and rect.end.y <= safe.end.y and x0 < x1:
+			_draw_ground_segment(Vector2(x0, rect.end.y), Vector2(x1, rect.end.y), border_color)
+		if rect.position.x >= safe.position.x and rect.position.x <= safe.end.x and y0 < y1:
+			_draw_ground_segment(Vector2(rect.position.x, y0), Vector2(rect.position.x, y1), border_color)
+		if rect.end.x >= safe.position.x and rect.end.x <= safe.end.x and y0 < y1:
+			_draw_ground_segment(Vector2(rect.end.x, y0), Vector2(rect.end.x, y1), border_color)
+
+
+func _draw_ground_segment(cell_a: Vector2, cell_b: Vector2, color: Color) -> void:
+	var origin_px := Vector2(_origin_chunk * Generator.SIDE)
+	var p0 := _projection.ground_to_view((cell_a - origin_px) * Generator.CELL_SIZE)
+	var p1 := _projection.ground_to_view((cell_b - origin_px) * Generator.CELL_SIZE)
+	grid_overlay.draw_line(p0, p1, color, 2.0)
 
 
 func _draw_cell_rect(cells: Rect2i, color: Color) -> void:
