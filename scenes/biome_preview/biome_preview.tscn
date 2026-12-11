@@ -41,6 +41,7 @@ z_index = 3
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="TopBar" type="VBoxContainer" parent="HUD"]
+texture_filter = 1
 offset_left = 10.0
 offset_top = 8.0
 theme_override_constants/separation = 4

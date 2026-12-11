@@ -2,7 +2,7 @@ extends RefCounted
 ## 昼夜时间与 2.5D 光影系统：
 ## - 默认 24 游戏小时 = 24 现实分钟（即 1 现实秒 = 1 游戏分钟）；
 ## - 06:00 ～ 20:00 为白天，20:00 ～ 次日 06:00 为黑夜；
-## - 计算连续周期光色（ambient_light / ambient_tint_add / 雾色）、日/月太阳高度与方向斜影、以及夜间 ADD 光晕绘制。
+## - 计算连续周期光色、日月斜影，并维护夜间点光、灯影和局部泛光。
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
 
@@ -13,6 +13,10 @@ const SAVE_INTERVAL_SECONDS: float = 10.0
 ## Godot 4 单个 CanvasItem 默认最多受 16 盏 PointLight2D 同时照射；池化复用视野内优先级最高的 16 盏光源。
 const MAX_POINT_LIGHTS: int = 16
 const LIGHT_TEX_SIZE: int = 128
+## 夜间最多提交这批遮光轮廓。极密的建筑群优先保留离投影灯最近的轮廓。
+const MAX_SHADOW_OCCLUDERS: int = 96
+const BLOOM_TEX_SIZE: int = 64
+const BLOOM_SOFT_KNEE: float = 0.45
 
 ## 12 组周期关键帧（按小时升序覆盖 00:00～24:00 闭环）。
 const KEYFRAMES: Array[Dictionary] = [
@@ -143,6 +147,10 @@ var time_scale: float = 1.0
 var dynamic_lighting_enabled: bool = true
 var night_ambient_brightness: float = 0.30
 var night_lights_enabled: bool = true
+var night_shadow_light_limit: int
+var night_bloom_strength: float
+var night_bloom_threshold: float
+var night_bloom_radius_ratio: float
 
 var day_count: int = 1
 var time_hours: float = 8.0
@@ -152,6 +160,10 @@ var _save_elapsed: float = 0.0
 var _pulse_time: float = 0.0
 var _radial_light_tex: ImageTexture
 var _light_pool: Array[PointLight2D] = []
+var _occluder_pool: Array[LightOccluder2D] = []
+var _visible_occluder_count: int = 0
+var _bloom_pool: Array[Sprite2D] = []
+var _collect_occluders: Callable
 
 
 func advance(delta: float) -> void:
@@ -335,15 +347,24 @@ func sample_lighting() -> Dictionary:
 	}
 
 
-## 初始化 16 盏可复用 PointLight2D 光源池（挂于 NightLights 容器节点下）。
-func configure_light_pool(container: Node2D) -> void:
+## 夜间效果使用现有世界画布。光源、泛光和遮光轮廓在这里一次建池，
+## 墙体变化、相机移动或区块卸载时只换数据，无需销毁重建节点。
+func configure_light_pool(container: Node2D, collect_occluders: Callable) -> void:
 	if container == null:
 		return
 	for child in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
 	_light_pool.clear()
+	_bloom_pool.clear()
+	_occluder_pool.clear()
+	_visible_occluder_count = 0
+	_collect_occluders = collect_occluders
 	var tex := _get_radial_light_texture()
+	var bloom_tex := _make_bloom_texture()
+	var bloom_material := CanvasItemMaterial.new()
+	bloom_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	bloom_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	for i in range(MAX_POINT_LIGHTS):
 		var p_light := PointLight2D.new()
 		p_light.name = "PoolLight%d" % i
@@ -352,10 +373,38 @@ func configure_light_pool(container: Node2D) -> void:
 		p_light.range_z_min = -4
 		p_light.range_z_max = 0
 		p_light.shadow_enabled = false
+		p_light.shadow_color = Color(0.0, 0.0, 0.0, 0.0)
+		p_light.shadow_filter = Light2D.SHADOW_FILTER_PCF5
 		p_light.texture = tex
 		p_light.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		container.add_child(p_light)
 		_light_pool.append(p_light)
+
+		# 泛光是灯芯周围的小块叠加，在世界立绘之上、HUD 所在 CanvasLayer 之下。
+		var bloom := Sprite2D.new()
+		bloom.name = "LampBloom%d" % i
+		bloom.visible = false
+		bloom.z_index = 1
+		bloom.material = bloom_material
+		bloom.texture = bloom_tex
+		bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		bloom.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		container.add_child(bloom)
+		_bloom_pool.append(bloom)
+
+	# 所有实例共用同一四边形资源。变换用于贴合地面透视，关闭本功能不使用的屏幕 SDF。
+	var unit_polygon := OccluderPolygon2D.new()
+	unit_polygon.polygon = PackedVector2Array([
+		Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)
+	])
+	for i in range(MAX_SHADOW_OCCLUDERS):
+		var occluder := LightOccluder2D.new()
+		occluder.visible = false
+		occluder.sdf_collision = false
+		occluder.occluder = unit_polygon
+		occluder.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		container.add_child(occluder)
+		_occluder_pool.append(occluder)
 
 
 ## 按 2.5D 透视位置/倍率与相机视野裁剪排序，每帧更新至多 16 盏夜间真点光源。
@@ -364,8 +413,10 @@ func update_point_lights(projection: WorldProjection, y_scale: float, camera_cen
 		return
 	if not night_lights_enabled or night_glow <= 0.01 or lights.is_empty():
 		for p_light: PointLight2D in _light_pool:
-			if p_light.visible:
-				p_light.visible = false
+			p_light.hide()
+		for bloom: Sprite2D in _bloom_pool:
+			bloom.hide()
+		_hide_occluders_from(0)
 		return
 
 	var half_view := view_extent * 0.56
@@ -382,11 +433,13 @@ func update_point_lights(projection: WorldProjection, y_scale: float, camera_cen
 			continue
 		if absf(drawn_pos.y - camera_center.y) > half_view.y + margin:
 			continue
+		var height := float(entry.get("height", 24.0))
 		candidates.append({
 			"drawn_pos": drawn_pos,
 			"weight": weight,
 			"radius": base_radius,
-			"height": float(entry.get("height", 24.0)),
+			"height": height,
+			"glow_offset": entry.get("glow_offset", Vector2(0.0, -height)),
 			"energy": float(entry.get("energy", 1.0)),
 			"color": entry["color"],
 			"pulse": pulse,
@@ -403,25 +456,102 @@ func update_point_lights(projection: WorldProjection, y_scale: float, camera_cen
 	)
 
 	var active_count := mini(candidates.size(), _light_pool.size())
+	var shadow_count := clampi(night_shadow_light_limit, 0, active_count)
 	var squash_y := clampf(y_scale * 1.15, 0.72, 1.0)
+	var shadow_light_bounds: Array[Rect2] = []
 	for i in range(_light_pool.size()):
 		var p_light := _light_pool[i]
+		var bloom := _bloom_pool[i]
 		if i >= active_count:
-			if p_light.visible:
-				p_light.visible = false
+			p_light.hide()
+			bloom.hide()
 			continue
 		var item := candidates[i]
 		var w := float(item["weight"])
 		var pulse := float(item["pulse"])
 		var col: Color = item["color"]
+		var drawn_radius := float(item["radius"]) * w * pulse
 		p_light.visible = true
 		p_light.position = item["drawn_pos"]
 		p_light.scale = Vector2(1.0, squash_y)
-		p_light.texture_scale = (float(item["radius"]) * 2.0 / float(LIGHT_TEX_SIZE)) * w * pulse
+		p_light.texture_scale = drawn_radius * 2.0 / float(LIGHT_TEX_SIZE)
 		p_light.height = float(item["height"]) * w
 		p_light.color = Color(col.r, col.g, col.b, 1.0)
 		p_light.energy = float(item["energy"]) * night_glow * pulse
-		p_light.reset_physics_interpolation()
+		var casts_shadow := i < shadow_count
+		if p_light.shadow_enabled != casts_shadow:
+			p_light.shadow_enabled = casts_shadow
+		if casts_shadow:
+			# 将实际照明范围反投影后交给活跃区块查询。遮光路径可以从屏幕外进入，
+			# 所以不能把这里的范围事先裁成可见屏幕大小。
+			var radii := Vector2(drawn_radius, drawn_radius * squash_y)
+			var min_corner := p_light.position - radii
+			var max_corner := p_light.position + radii
+			var top_left := projection.unproject_drawn(min_corner)
+			var area := Rect2(top_left, Vector2.ZERO)
+			area = area.expand(projection.unproject_drawn(Vector2(max_corner.x, min_corner.y)))
+			area = area.expand(projection.unproject_drawn(Vector2(min_corner.x, max_corner.y)))
+			shadow_light_bounds.append(area.expand(projection.unproject_drawn(max_corner)))
+
+		# 模仿 SDV-Radiance 的高亮提取、Gaussian 扩散和叠加。用现成灯芯数据做提取，
+		# 取最亮色通道让蓝水晶和暖灯使用同一个阈值。Gaussian 轮廓预先生成，随灯池复用。
+		var peak := maxf(col.r, maxf(col.g, col.b)) * p_light.energy
+		var alpha := _smoothstep(night_bloom_threshold, night_bloom_threshold + BLOOM_SOFT_KNEE, peak) * night_bloom_strength
+		bloom.visible = alpha > 0.001
+		if bloom.visible:
+			var glow_offset: Vector2 = item["glow_offset"]
+			bloom.position = p_light.position + glow_offset * w
+			bloom.scale = Vector2.ONE * (drawn_radius * night_bloom_radius_ratio * 2.0 / float(BLOOM_TEX_SIZE))
+			bloom.self_modulate = Color(col.r, col.g, col.b, alpha)
+
+	_update_occluders(projection, shadow_light_bounds)
+
+
+## 由 Godot 投出每盏点光的遮挡，环境光依旧由 WorldModulate 提供。
+## 共享四边形用上下边的中点对准透视，横宽取两边中的较宽值，让相邻石墙的遮光轮廓在接缝处连续。
+func _update_occluders(projection: WorldProjection, light_bounds: Array[Rect2]) -> void:
+	if light_bounds.is_empty() or not _collect_occluders.is_valid():
+		_hide_occluders_from(0)
+		return
+	var blockers: Array[Rect2] = _collect_occluders.call(light_bounds)
+	if blockers.size() > _occluder_pool.size():
+		var centers := PackedVector2Array()
+		for light_bound in light_bounds:
+			centers.append(light_bound.get_center())
+		blockers.sort_custom(func(a: Rect2, b: Rect2) -> bool:
+			return _nearest_light_distance_squared(a.get_center(), centers) < _nearest_light_distance_squared(b.get_center(), centers)
+		)
+	var count := mini(blockers.size(), _occluder_pool.size())
+	for i in range(count):
+		var rect := blockers[i]
+		var far_left := projection.project_drawn(rect.position)
+		var far_right := projection.project_drawn(Vector2(rect.end.x, rect.position.y))
+		var near_left := projection.project_drawn(Vector2(rect.position.x, rect.end.y))
+		var near_right := projection.project_drawn(rect.end)
+		var far_center := (far_left + far_right) * 0.5
+		var near_center := (near_left + near_right) * 0.5
+		var width := maxf(far_right.x - far_left.x, near_right.x - near_left.x)
+		var target := Transform2D(Vector2(width, 0.0), near_center - far_center, (far_center + near_center) * 0.5)
+		var occluder := _occluder_pool[i]
+		if not occluder.transform.is_equal_approx(target):
+			occluder.transform = target
+		if i >= _visible_occluder_count:
+			occluder.show()
+	_hide_occluders_from(count)
+	_visible_occluder_count = count
+
+
+static func _nearest_light_distance_squared(point: Vector2, centers: PackedVector2Array) -> float:
+	var nearest := INF
+	for center in centers:
+		nearest = minf(nearest, point.distance_squared_to(center))
+	return nearest
+
+
+func _hide_occluders_from(first: int) -> void:
+	for i in range(first, _visible_occluder_count):
+		_occluder_pool[i].hide()
+	_visible_occluder_count = mini(first, _visible_occluder_count)
 
 
 func serialize() -> Dictionary:
@@ -461,6 +591,20 @@ func _get_radial_light_texture() -> ImageTexture:
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, falloff))
 	_radial_light_tex = ImageTexture.create_from_image(img)
 	return _radial_light_tex
+
+
+## 点状灯芯经横、纵两次一维 Gaussian 模糊的结果等于以半径平方求权重。
+## 一次生成通用纹理，边缘裁到透明，世界画布只叠加可见灯附近的像素。
+static func _make_bloom_texture() -> ImageTexture:
+	var image := Image.create_empty(BLOOM_TEX_SIZE, BLOOM_TEX_SIZE, false, Image.FORMAT_RGBA8)
+	var half := float(BLOOM_TEX_SIZE) * 0.5
+	var edge := exp(-4.5)
+	for y in range(BLOOM_TEX_SIZE):
+		for x in range(BLOOM_TEX_SIZE):
+			var offset := (Vector2(x, y) + Vector2(0.5, 0.5)) / half - Vector2.ONE
+			var alpha := maxf(0.0, (exp(-4.5 * offset.length_squared()) - edge) / (1.0 - edge))
+			image.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	return ImageTexture.create_from_image(image)
 
 
 static func _smoothstep(edge0: float, edge1: float, x: float) -> float:

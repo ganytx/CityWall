@@ -13,6 +13,7 @@ const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const StructureCatalog = preload("res://scenes/chunk_world/structure_catalog.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
+const StatusMeter = preload("res://scenes/chunk_world/world_status_meter.gd")
 
 const CELL_SIZE: float = float(Generator.CELL_SIZE)
 const MAIN_BASE_HALF_PX: float = CELL_SIZE
@@ -457,8 +458,7 @@ func draw_combat_effects(canvas: Node2D, main_base_hp: float, main_base_max_hp: 
 		var bar_size := Vector2(44.0, 5.0) * base_w
 		var ratio := clampf(main_base_hp / main_base_max_hp, 0.0, 1.0)
 		var rect := Rect2(bar_pos - Vector2(bar_size.x * 0.5, 0.0), bar_size)
-		canvas.draw_rect(rect.grow(1.0), Color(0.05, 0.06, 0.08, 0.90))
-		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * ratio, rect.size.y)), Color(0.95, 0.28, 0.30, 0.96))
+		StatusMeter.draw_meter(canvas, rect.grow(1.0), ratio, Color("#e75c59"))
 
 	# 近场受伤暗影紧凑血条。
 	for enemy: ShadowEnemy in _enemies.values():
@@ -471,8 +471,7 @@ func draw_combat_effects(canvas: Node2D, main_base_hp: float, main_base_max_hp: 
 		var bar_h := maxf(2.2, 3.0 * weight)
 		var frac := clampf(enemy.hp / maxf(1.0, enemy.max_hp), 0.0, 1.0)
 		var bar_rect := Rect2(head_pos - Vector2(bar_w * 0.5, 0.0), Vector2(bar_w, bar_h))
-		canvas.draw_rect(bar_rect.grow(1.0), Color(0.04, 0.03, 0.06, 0.85))
-		canvas.draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * frac, bar_rect.size.y)), Color(0.76, 0.32, 0.96, 0.95))
+		StatusMeter.draw_meter(canvas, bar_rect.grow(1.0), frac, Color("#b87de4"))
 
 	# 机枪塔曳光弹道。
 	for tracer in _tracers:

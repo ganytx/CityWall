@@ -30,6 +30,10 @@ const CELL_SIZE: float = float(Layout.CELL_SIZE)
 
 enum TargetKind { NONE, NATURE, STRUCTURE, FLOOR, COPPER_DEPOSIT }
 
+## 在放置提交成功或镐子确实造成伤害后，通知世界播放对应反馈。
+signal placement_succeeded(cell: Vector2i)
+signal pickaxe_hit(cell: Vector2i)
+
 ## 由 ChunkWorld 在启用交互前同步，挖掘、建造和基地共用场景的配置。
 var interaction_range_cells: float
 var pickaxe_damage: int = 5
@@ -554,6 +558,7 @@ func _try_place_at(cell: Vector2i, item: ItemDefinition) -> void:
 		_player.play_use(Vector2(cell - player_cell))
 		_hit_pending = false
 		_swing_target_kind = TargetKind.NONE
+		placement_succeeded.emit(cell)
 
 
 func _find_seedable_farm(cell: Vector2i, item: ItemDefinition) -> BuildSystem.StructureView:
@@ -578,6 +583,7 @@ func _try_seed_farm_at(cell: Vector2i, item: ItemDefinition) -> bool:
 	_player.play_use(Vector2(cell - player_cell))
 	_hit_pending = false
 	_swing_target_kind = TargetKind.NONE
+	placement_succeeded.emit(farm_view.cell)
 	return true
 
 
@@ -745,6 +751,7 @@ func _apply_mine_damage(
 			return
 		_forget_damage(_swing_root)
 		_emit_mining_particles(placement, _swing_cell, tint, true)
+		pickaxe_hit.emit(_swing_cell)
 		return
 	if damage == null:
 		damage = DamageState.new(placement, target_kind, target_id, maximum, tree_regeneration_delay, regen_rate)
@@ -754,6 +761,7 @@ func _apply_mine_damage(
 	if wear_sprite != null:
 		_apply_mining_wear(wear_sprite, damage)
 	_emit_mining_particles(placement, _swing_cell, tint, false)
+	pickaxe_hit.emit(_swing_cell)
 
 
 func _draw_cursor_color(cell: Vector2i, cursor_color: Color) -> void:

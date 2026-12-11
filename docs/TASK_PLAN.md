@@ -1,5 +1,50 @@
 # 任务计划
 
+## T-UI-PIXEL-01：全局像素界面重绘
+
+**待用户验收**。主菜单、存档与输入框、暂停与失败界面、基地三页、快捷栏、地图、时钟、悬停提示、世界状态栏和警报共用《城墙》像素主题。原尺寸像素图集提供切角边框和图标。游戏场景中的血条与弹药条改用共用状态条画法。见 D-59 与 [A-UI-PIXEL-01](ACCEPTANCE.md#a-ui-pixel-01全局像素界面)。
+
+## T-AUDIO-01：首批界面与世界操作音效
+
+**待用户验收**。接入界面点击、放置、拾取、镐击与机枪开火五种 CC0 音效，来源见 [音效来源](../assets/audio/CREDITS.md)。界面按钮与手动点击的快捷栏共用 `InterfaceAudio`，暂停菜单可继续播放点击。世界短音走 `WorldAudio` 的位置声池，响度随玩家距离衰减。放置、挖掘、拾取和开火使用实际结算事件。见 D-58 与 [A-AUDIO-01](ACCEPTANCE.md#a-audio-01首批界面与世界操作音效)。
+
+## T-UI-FONT-01：全游戏界面改用文泉驿点阵宋体
+
+**待用户验收**。用文泉驿原始 12 px 点阵字形生成 BMFont，在 `project.godot` 配置为全局默认字体。主菜单、游戏 HUD、工坊、地图与脚本自绘文字使用同一资源，各场景保留字号。BMP 字库之外的存档名称字符走系统字体补字。见 D-57 与 [A-UI-FONT-01](ACCEPTANCE.md#a-ui-font-01全游戏界面字体)。
+
+## T-LIGHT-03：稀疏云影、轻雾与双侧景深
+
+2026-12-11，**待用户验收**。按用户实机反馈，云影覆盖由 `0.20` 降为 `0.05`，阴影强度由 `0.22` 加深为 `0.33`，云场周期由 `2048` 扩到 `6144` 逻辑像素，并减少高频云纹。薄雾延伸至中景。根据参考截图和上一版离散采样出现像素格的反馈，远近软化改为在屏幕副本的高斯模糊层之间连续混合，焦带仍取角色所在横带。参数见 `ChunkWorld → Atmosphere`，薄雾与软化随 F4 景深开关关闭。见 D-53～D-55 与 [A-LIGHT-03](ACCEPTANCE.md#a-light-03稀疏云影轻雾与双侧景深)。
+
+修复用户实机反馈的 `world_atmosphere.gdshader:23` 编译错误。逻辑像素跨度的 uniform 默认使用字面量，正式采样跨度仍由当前视口尺寸决定。
+
+用户要求减轻高斯软焦，将 `Depth Blur Strength` 从 `0.78` 降至 `0.26`。见 D-56。
+
+## T-LIGHT-02：移动云影、昼夜调色与晨昏光束
+
+2026-12-11，**待用户验收**。用户选定三项，并要求各自保留开关。新的 `WorldAtmosphere` 层在世界之后、HUD 之前合成一次。云影根据反投影后的地面坐标和循环风向相位采样，昼夜调色复用时钟，光束从清晨的右上和傍晚的左上淡入淡出。三项在 `ChunkWorld → Atmosphere` 独立控制。见 D-51 与 [A-LIGHT-02](ACCEPTANCE.md#a-light-02移动云影昼夜调色与晨昏光束)。
+
+## T-ENEMY-02：主基地自然恢复耐久
+
+2026-12-11，**待用户验收**。世界模拟开启时，主基地按真实秒数恢复 `1` 点耐久，续用上限和归零结算。回复走现有 `combat.save`。初始解释为主基地信标，分基地继续采用各自的耐久机制。见 D-52 与 [A-ENEMY-02](ACCEPTANCE.md#a-enemy-02主基地自然恢复耐久)。
+
+## T-LIGHT-01：夜间灯影与局部泛光
+
+2026-12-11，**待用户验收**。沿用现有昼夜、分档漫反射和 `PointLight2D` 光源池。参考 [SDV-Radiance 的灯光着色器](https://github.com/PHUICMT/SDV-Radiance/blob/main/shaders/lighting.fx) 与 [泛光着色器](https://github.com/PHUICMT/SDV-Radiance/blob/main/shaders/bloom.fx)。
+
+1. `chunk_world.gd` 从投影灯范围涉及的活跃区块收集石墙、树根、岩石底座。 `day_night_system.gd` 将遮光轮廓投影到当前相机画面，交给 Godot 的逐灯阴影，默认最多 4 盏投影灯。
+2. 灯芯的亮度过阈值后，使用预生成的 Gaussian 衰减纹理局部叠加泛光。主基地和哨塔分别用信标光口与灯罩定位，其他灯沿用现有光源高度作为立绘偏移。
+3. 在 `ChunkWorld → Time` 调整投影灯数、泛光强度、阈值和半径比例。见 D-50 与 [A-LIGHT-01](ACCEPTANCE.md#a-light-01夜间灯影与局部泛光)。
+
+## T-BIOME-03：降低沙漠与雪地出现频率，并新增雪地下雪粒子特效
+
+2026-12-11，**待用户验收**。完成以下两项：
+1. **降低沙漠与雪地出现频率（[chunk_generator.gd](file:///e:/city-wall/scenes/chunk_world/chunk_generator.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 将四生态出现权重调整为 `forest_biome_weight = 0.40`、`plains_biome_weight = 0.36`、`snow_biome_weight = 0.12`、`desert_biome_weight = 0.12`（雪地与沙漠由各 `22%` 降至 `12%`），并在 `ChunkWorld → Biomes` 公开可调导出属性；
+   - 调整出生圈两圈分配：`4` 个正交近邻使用温带组合 `[森林, 平原, 平原, 森林]`，`4` 个对角近邻（约 4 区块外）按种子洗牌必含 `[雪地, 沙漠, 森林, 平原]`，降低占比同时保证每张地图仍可找到全部生态与矿产。
+2. **雪地像素风飘雪粒子特效（[snow_weather.gd](file:///e:/city-wall/scenes/chunk_world/snow_weather.gd)、[chunk_world.tscn](file:///e:/city-wall/scenes/chunk_world/chunk_world.tscn)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 新建 `SnowWeather`（`z_index = 2`，位于玩家/建筑之上、调试格与 HUD 之下），维护默认 `120` 枚三层景深像素雪粒在视野世界空间环绕斜飘与正弦摆动，同步响应 `_shift_origin()` 与传送重置；根据玩家脚下雪地生态权重平滑淡入淡出，离开雪地后自动隐藏并零绘制消耗。见 D-49。
+
 ## T-MINING-01：跑动中禁止挖掘、收窄挥镐角度与略放大镐子
 
 2026-12-11，**待用户验收**。完成以下三项调整：

@@ -12,29 +12,16 @@ class AlertSlot:
 	var max_duration: float = 1.0
 
 
+## 警报级别只决定外观和现有文字颜色。面板纹理由公共主题提供。
+const TIER_STYLES: Array[StringName] = [&"AlertNight", &"AlertMinor", &"AlertMajor", &"AlertCritical"]
+
 var _label: Label
-var _style := StyleBoxFlat.new()
 var _slots: Dictionary[int, AlertSlot] = {}
 var _flash_time: float = 0.0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style.bg_color = Color(0.06, 0.08, 0.11, 0.92)
-	_style.border_width_left = 1
-	_style.border_width_top = 1
-	_style.border_width_right = 1
-	_style.border_width_bottom = 1
-	_style.content_margin_left = 10.0
-	_style.content_margin_right = 10.0
-	_style.content_margin_top = 4.0
-	_style.content_margin_bottom = 4.0
-	_style.corner_radius_top_left = 2
-	_style.corner_radius_top_right = 2
-	_style.corner_radius_bottom_right = 2
-	_style.corner_radius_bottom_left = 2
-	_style.anti_aliasing = false
-	add_theme_stylebox_override("panel", _style)
 
 	_label = Label.new()
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -95,24 +82,18 @@ func _refresh_display() -> void:
 		return
 	var slot: AlertSlot = _slots[active_tier]
 	_label.text = slot.message
-	var border := Color(0.55, 0.50, 0.82, 0.92)
+	var tier_style := TIER_STYLES[active_tier]
+	if theme_type_variation != tier_style:
+		theme_type_variation = tier_style
 	var text_col := Color(0.84, 0.84, 0.98, 1.0)
-	var bg := Color(0.07, 0.08, 0.12, 0.92)
 	if active_tier == 1:
-		border = Color(0.96, 0.78, 0.24, 0.96)
 		text_col = Color(1.0, 0.90, 0.48, 1.0)
-		bg = Color(0.12, 0.10, 0.06, 0.94)
 	elif active_tier == 2:
-		border = Color(0.98, 0.45, 0.20, 0.98)
 		text_col = Color(1.0, 0.68, 0.36, 1.0)
-		bg = Color(0.14, 0.08, 0.06, 0.95)
 	elif active_tier == 3:
-		var pulse := 0.72 + 0.28 * absf(sin(_flash_time * 7.0))
-		border = Color(1.0, 0.18, 0.22, pulse)
-		text_col = Color(1.0, 0.42, 0.44, 1.0)
-		bg = Color(0.18, 0.05, 0.06, 0.96)
-	_style.bg_color = bg
-	_style.border_color = border
+		text_col = Color(1.0, 0.62, 0.59, 1.0)
+	# 最高级仍然闪烁。只调本节点的面板亮度，文字只受原有的结束淡出影响。
+	self_modulate.a = 0.72 + 0.28 * absf(sin(_flash_time * 7.0)) if active_tier == 3 else 1.0
 	_label.add_theme_color_override("font_color", text_col)
 	modulate.a = clampf(slot.remaining / 0.5, 0.0, 1.0) if slot.remaining < 0.5 else 1.0
 	show()

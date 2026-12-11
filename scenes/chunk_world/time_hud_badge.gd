@@ -34,33 +34,23 @@ func set_time_display(day_count: int, clock_text: String, phase_label: String, i
 
 
 func _draw() -> void:
-	var cx := 12.0
-	var cy := 10.5
+	# 昼夜各取一张原尺寸像素图。日出和日落使用较暖的同形图标，半像素圆形会使边缘发虚。
+	var icon_name := &"moon"
 	if _is_day:
-		var near_horizon := _hour_float < 7.5 or _hour_float > 18.0
-		var sun_core := Color(1.0, 0.72, 0.34, 1.0) if near_horizon else Color(1.0, 0.90, 0.36, 1.0)
-		var ray_c := Color(1.0, 0.62, 0.28, 0.90) if near_horizon else Color(1.0, 0.86, 0.42, 0.85)
-		draw_rect(Rect2(cx - 3.0, cy - 3.0, 6.0, 6.0), sun_core)
-		draw_rect(Rect2(cx - 1.0, cy - 5.5, 2.0, 2.0), ray_c)
-		draw_rect(Rect2(cx - 1.0, cy + 3.5, 2.0, 2.0), ray_c)
-		draw_rect(Rect2(cx - 5.5, cy - 1.0, 2.0, 2.0), ray_c)
-		draw_rect(Rect2(cx + 3.5, cy - 1.0, 2.0, 2.0), ray_c)
-	else:
-		# 弯月与微星图标。
-		draw_circle(Vector2(cx, cy), 4.4, Color(0.74, 0.86, 1.0, 1.0))
-		draw_circle(Vector2(cx + 2.2, cy - 1.4), 3.6, Color(0.075, 0.108, 0.125, 1.0))
-		draw_rect(Rect2(cx + 3.2, cy - 4.5, 1.5, 1.5), Color(0.88, 0.94, 1.0, 0.92))
+		icon_name = &"sunset" if _hour_float < 7.5 or _hour_float > 18.0 else &"sun"
+	draw_texture(get_theme_icon(icon_name, &"CityWallSkin"), Vector2(6, 5))
+	draw_rect(Rect2(6, 19, maxf(size.x - 12, 0), 1), Color("#475953"))
 
 	var font := ThemeDB.fallback_font
 	if font == null:
 		return
 	var clock_color := Color(0.98, 0.94, 0.78, 1.0) if _is_day else Color(0.74, 0.88, 1.0, 1.0)
-	draw_string(font, Vector2(22.0, 14.5), _clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, clock_color)
+	draw_string(font, Vector2(22, 15), _clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, clock_color)
 
 	if not is_equal_approx(_time_scale, 1.0):
 		var speed_text := "×%d" % int(round(_time_scale))
 		var speed_w := font.get_string_size(speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		draw_string(font, Vector2(size.x - speed_w - 5.0, 13.5), speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.96, 0.78, 0.36, 1.0))
+		draw_string(font, Vector2(floorf(size.x - speed_w - 5.0), 14), speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.96, 0.78, 0.36, 1.0))
 
 	var sub_text := "第%d天 · %s(%s)" % [_day_count, _phase_label, "昼" if _is_day else "夜"]
 	var sub_color := Color(0.84, 0.88, 0.78, 0.95) if _is_day else Color(0.64, 0.78, 0.94, 0.95)

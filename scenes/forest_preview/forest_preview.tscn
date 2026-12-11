@@ -45,6 +45,7 @@ z_index = 3
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="SeedLabel" type="Label" parent="HUD"]
+texture_filter = 1
 offset_left = 11.0
 offset_top = 8.0
 mouse_filter = 2

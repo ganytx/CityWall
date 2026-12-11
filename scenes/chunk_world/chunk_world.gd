@@ -16,10 +16,12 @@ const WorldMapSystem = preload("res://scenes/chunk_world/world_map_system.gd")
 const WorldMapUI = preload("res://scenes/chunk_world/world_map_ui.gd")
 const ProductionStatsSystem = preload("res://scenes/chunk_world/production_stats_system.gd")
 const DayNightSystem = preload("res://scenes/chunk_world/day_night_system.gd")
+const WorldAudio = preload("res://scenes/audio/world_audio.gd")
 const TimeHudBadge = preload("res://scenes/chunk_world/time_hud_badge.gd")
 const EnemySystem = preload("res://scenes/chunk_world/enemy_system.gd")
 const AlertBanner = preload("res://scenes/chunk_world/alert_banner.gd")
 const AlertVignette = preload("res://scenes/chunk_world/alert_vignette.gd")
+const SnowWeather = preload("res://scenes/chunk_world/snow_weather.gd")
 const GameOverMenu = preload("res://scenes/chunk_world/game_over_menu.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
@@ -53,6 +55,10 @@ const PERSPECTIVE_ART_MARGIN: float = 128.0
 const VIEW_FOLLOW_MARGIN: float = 64.0
 const BASE_STORAGE_SLOTS: int = 30
 const LOGISTICS_SAVE_DEBOUNCE: float = 0.5
+## 云影在世界平面上沿偏东南方向移动。向量长度接近 1，便于用逻辑像素/秒调参。
+const CLOUD_DRIFT_DIRECTION := Vector2(0.94, 0.342)
+## 旧云场的软边范围。覆盖比例以这个云场为基准，1.0 恢复原云影密度。
+const BASE_CLOUD_DENSITY_RANGE := Vector2(0.46, 0.73)
 const MAP_SAVE_DEBOUNCE: float = 6.0
 
 ## 0 表示首次启动抽正整数种子并记为默认世界；填写非零种子可直接打开对应存档。
@@ -66,6 +72,14 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(24, 96, 2) var biome_cell_side: int = 46
 ## 相邻生态交界的过渡宽度（逻辑格）。
 @export_range(1.0, 12.0, 0.5) var biome_blend_cells: float = 5.5
+## 四个生物群系的随机出现权重（计算时自动归一化，默认森林/平原为主、雪地/沙漠较低）。
+@export_range(0.0, 1.0, 0.02) var forest_biome_weight: float = 0.40
+@export_range(0.0, 1.0, 0.02) var plains_biome_weight: float = 0.36
+@export_range(0.0, 1.0, 0.02) var snow_biome_weight: float = 0.12
+@export_range(0.0, 1.0, 0.02) var desert_biome_weight: float = 0.12
+## 是否在雪地生态启用像素风飘雪粒子特效，以及最大同时渲染雪花数。
+@export var snow_weather_enabled: bool = true
+@export_range(16, 400, 8) var snow_max_particles: int = 120
 ## 平原 / 雪地树木密度（森林沿用 tree_density，沙漠恒为 0 无树无仙人掌）。
 @export_range(0.0, 1.0, 0.02) var plains_tree_density: float = 0.14
 @export_range(0.0, 1.0, 0.02) var snow_tree_density: float = 0.30
@@ -133,6 +147,8 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(8.0, 64.0, 1.0) var base_beam_width: float = 28.0
 ## 主基地核心最大耐久；归零时游戏结束（全建筑中耐久最高）。
 @export_range(50, 2000, 10) var main_base_max_health: int = 300
+## 主基地信标每现实秒恢复的耐久。暂停时随世界模拟停住，与 F7/F8 的昼夜时间倍率独立。
+@export_range(0.0, 10.0, 0.1) var main_base_regen_per_second: float = 1.0
 
 @export_group("Interaction")
 ## 玩家脚底到目标格中心的欧氏距离，单位为尚未投影的世界格。
@@ -271,10 +287,43 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(0.08, 0.85, 0.02) var night_ambient_brightness: float = 0.30
 ## 夜间是否启用主/分基地、蓝水晶、发电机、通电特斯拉与运行中工厂/机枪塔的真 2D 点光源。
 @export var night_lights_enabled: bool = true
+## 在现有点光池中选优先级最高、同级最近的灯投影。设为 0 可单独关闭灯影。
+@export_range(0, 8, 1) var night_shadow_light_limit: int = 4
+## 局部泛光叠加系数。设为 0 可单独关闭泛光，便于和原画面对比。
+@export_range(0.0, 1.0, 0.01) var night_bloom_strength: float = 0.30
+## 当前灯能量乘最亮颜色通道后达到此阈值，才开始淡入泛光。
+@export_range(0.0, 1.5, 0.05) var night_bloom_threshold: float = 0.60
+## 泛光的名义半径占当前点光照明半径的比例，和灯芯共用根部的透视倍率。
+@export_range(0.10, 0.75, 0.01) var night_bloom_radius_ratio: float = 0.30
 ## 夜间点光源像素风分档漫反射级数（仿 sprite-lamp-godot toon 量化）。
 @export_range(2, 10, 1) var light_shade_levels: int = 5
 ## 地表与立体精灵程序化法线强度（决定受光侧面明暗立体对比度）。
 @export_range(0.0, 1.0, 0.05) var light_normal_strength: float = 0.85
+
+@export_group("Atmosphere")
+## 云影采样按地面坐标定位，逐渐在夜间消失。周期表示云场重复一圈的世界宽度。
+@export var cloud_shadows_enabled: bool = true
+@export_range(0.0, 0.6, 0.01) var cloud_shadow_strength: float = 0.33
+## 保留原云场多少覆盖面积。按实际噪声分布修剪云缘与浓云核心，独立于云影深浅。
+@export_range(0.0, 1.0, 0.01) var cloud_coverage_ratio: float = 0.05:
+	set(value):
+		cloud_coverage_ratio = value
+		if is_node_ready():
+			_refresh_cloud_density_range()
+@export_range(0.0, 64.0, 1.0) var cloud_shadow_speed_px: float = 12.0
+@export_range(512.0, 8192.0, 32.0) var cloud_world_period_px: float = 6144.0
+## 调色根据同一昼夜时钟推导色温，强度控制调色前后的混合比例。
+@export var day_color_grade_enabled: bool = true
+@export_range(0.0, 1.0, 0.01) var day_color_grade_strength: float = 0.35
+## 光束从太阳所在一侧出现，峰值和时段共同控制最终叠加强度。
+@export var sun_shafts_enabled: bool = true
+@export_range(0.0, 1.0, 0.01) var sun_shaft_strength: float = 0.28
+## 薄雾沿画面远端渐厚，并沿用当前群系和昼夜的雾色。设为 0 可关闭。
+@export_range(0.0, 0.4, 0.01) var distance_mist_strength: float = 0.28
+## 焦带以角色为中心，前景与远景向两端渐糊。设为 0 可关闭。
+@export_range(0.0, 1.0, 0.01) var depth_blur_strength: float = 0.05
+## 画面上下两端的目标软焦半径，用逻辑像素计量，再换算为连续的高斯模糊层。
+@export_range(0.5, 6.0, 0.25) var depth_blur_radius_px: float = 3.25
 
 @export_group("Enemies")
 ## 第几晚起开始刷新暗影敌人（第 1~3 晚为安全夜晚，默认第 4 晚起生成）。
@@ -319,6 +368,9 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(0.05, 0.90, 0.02) var alert_tier3_peak_alpha: float = 0.56
 
 @onready var world_modulate: CanvasModulate = $WorldModulate
+@onready var world_atmosphere: ColorRect = $WorldAtmosphere/Composite
+@onready var _atmosphere_material := world_atmosphere.material as ShaderMaterial
+@onready var _cloud_noise := _atmosphere_material.get_shader_parameter("cloud_field") as NoiseTexture2D
 @onready var chunk_ground: Node2D = $ChunkGround
 @onready var shadows: Node2D = $Shadows
 @onready var contacts: Node2D = $ContactShadows
@@ -326,6 +378,7 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @onready var streaming_edges: CollisionShape2D = $StreamingBoundary/Edges
 @onready var objects: Node2D = $YSorted
 @onready var player: PlayerController = $YSorted/Player
+@onready var world_audio: WorldAudio = $WorldAudio
 @onready var player_sprite: AnimatedSprite2D = $YSorted/Player/AnimatedSprite2D
 @onready var beam_anchor: Node2D = $YSorted/BeamAnchor
 @onready var base_beam: ColorRect = $YSorted/BeamAnchor/BaseBeam
@@ -334,6 +387,7 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @onready var factory_lines: Node2D = $FactoryLines
 @onready var power_arcs: Node2D = $PowerArcs
 @onready var combat_effects: Node2D = $CombatEffects
+@onready var snow_weather: SnowWeather = $SnowWeather
 @onready var night_lights: Node2D = $NightLights
 @onready var grid_overlay: Node2D = $GridOverlay
 @onready var hotbar: Hotbar = $HUD/Hotbar
@@ -403,6 +457,8 @@ var _respawn_blocked_message: String = ""
 var _game_over: bool = false
 var _last_explore_rect := Rect2i()
 var _current_lighting: Dictionary = {}
+var _cloud_drift_uv := Vector2.ZERO
+var _cloud_texture_ready: bool = false
 var _last_shadow_slant: float = INF
 var _last_shadow_length: float = INF
 var _last_shadow_opacity: float = -1.0
@@ -455,6 +511,10 @@ func _ready() -> void:
 	get_tree().paused = false
 	get_tree().set_auto_accept_quit(false)
 	player.set_physics_process(false)
+	world_audio.set_listener($YSorted/Player/AudioListener2D as AudioListener2D)
+	# HUD 文字会随世界名、窗口宽度和 F3 调试内容换行。横幅排在文字下方，右侧留给地图。
+	seed_label.minimum_size_changed.connect(_fit_status_readout)
+	_fit_status_readout()
 	# 玩家先在物理帧移动，世界相机随后取得脚底位置。相机的历史位置由本场景管理。
 	process_physics_priority = player.process_physics_priority + 1
 	var player_camera: Camera2D = $YSorted/Player/Camera2D
@@ -463,6 +523,9 @@ func _ready() -> void:
 	player_camera.enabled = false
 	camera = world_camera
 
+	if _cloud_noise != null:
+		_cloud_noise.changed.connect(_refresh_cloud_density_range)
+		_refresh_cloud_density_range()
 	_sync_module_configs()
 	_load_biome_ground_textures()
 	_setup_view_layers()
@@ -585,6 +648,12 @@ func _ready() -> void:
 			"canvas_transform": get_canvas_transform,
 			"viewport": get_viewport,
 		}
+	)
+	_mining_system.placement_succeeded.connect(func(cell: Vector2i) -> void:
+		world_audio.play_at(WorldAudio.Cue.PLACE, view_at_world_cell(cell))
+	)
+	_mining_system.pickaxe_hit.connect(func(cell: Vector2i) -> void:
+		world_audio.play_at(WorldAudio.Cue.MINING, view_at_world_cell(cell))
 	)
 	_enemy_system.configure(
 		objects,
@@ -798,12 +867,19 @@ func _sync_module_configs() -> void:
 		alert_vignette.tier3_peak_alpha = alert_tier3_peak_alpha
 	if full_map_canvas != null:
 		full_map_canvas.hover_delay = hover_tooltip_delay
+	if snow_weather != null:
+		snow_weather.weather_enabled = snow_weather_enabled
+		snow_weather.max_particles = snow_max_particles
 
 	_day_night.day_length_minutes = day_length_minutes
 	_day_night.time_scale = time_scale
 	_day_night.dynamic_lighting_enabled = dynamic_lighting_enabled
 	_day_night.night_ambient_brightness = night_ambient_brightness
 	_day_night.night_lights_enabled = night_lights_enabled
+	_day_night.night_shadow_light_limit = night_shadow_light_limit
+	_day_night.night_bloom_strength = night_bloom_strength
+	_day_night.night_bloom_threshold = night_bloom_threshold
+	_day_night.night_bloom_radius_ratio = night_bloom_radius_ratio
 	_visuals.light_shade_levels = float(light_shade_levels)
 	_visuals.light_normal_strength = light_normal_strength
 
@@ -824,6 +900,10 @@ func _sync_generator_biome_configs() -> void:
 		return
 	_generator.biome_cell_side = biome_cell_side
 	_generator.biome_blend_cells = biome_blend_cells
+	_generator.forest_biome_weight = forest_biome_weight
+	_generator.plains_biome_weight = plains_biome_weight
+	_generator.snow_biome_weight = snow_biome_weight
+	_generator.desert_biome_weight = desert_biome_weight
 	_generator.plains_tree_density = plains_tree_density
 	_generator.snow_tree_density = snow_tree_density
 	_generator.forest_rock_chance = forest_rock_chance
@@ -860,7 +940,7 @@ func _setup_view_layers() -> void:
 	contact_material.set_shader_parameter("shadow_opacity", 1.0)
 	contacts.material = contact_material
 	contacts.draw.connect(_draw_contacts)
-	_day_night.configure_light_pool(night_lights)
+	_day_night.configure_light_pool(night_lights, _collect_night_occluders)
 	var unshaded_overlay := CanvasItemMaterial.new()
 	unshaded_overlay.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	logistics_lines.material = unshaded_overlay
@@ -1765,8 +1845,7 @@ func _process(delta: float) -> void:
 	_update_atmosphere()
 	_sync_player_shadow()
 	_update_base_beam()
-	if _can_player_collect_drops():
-		_drop_system.collect_near(player.position, hotbar.inventory)
+	_collect_player_drops()
 	if _power_system.is_restore_complete():
 		_power_system.advance(delta)
 		_farming_system.advance(delta)
@@ -1775,9 +1854,10 @@ func _process(delta: float) -> void:
 			delta,
 			_enemy_system.find_nearest_enemy_for_turret,
 			_enemy_system.damage_enemy,
-			_enemy_system.add_bullet_tracer
+			_on_turret_shot
 		)
 	if not _game_over:
+		_regenerate_main_base(delta)
 		if _respawn_invuln_timer > 0.0:
 			_respawn_invuln_timer = maxf(0.0, _respawn_invuln_timer - delta)
 		if _player_dead:
@@ -1793,6 +1873,10 @@ func _process(delta: float) -> void:
 		alert_banner.advance(delta)
 	if alert_vignette != null:
 		alert_vignette.advance(delta)
+	if snow_weather != null and _generator != null and player != null and camera != null:
+		var snow_w := _generator.biome_weights_at(world_cell_at_view(player.position)).b
+		var view_ext := Vector2(get_viewport_rect().size) / camera.zoom
+		snow_weather.advance(delta, camera.get_screen_center_position(), view_ext, snow_w)
 	if _combat_save_timer >= 0.0:
 		_combat_save_timer -= delta
 		if _combat_save_timer <= 0.0:
@@ -2032,6 +2116,8 @@ func teleport_to_base(base_info: Dictionary) -> void:
 	_camera_previous = _camera_current
 	_update_camera()
 	_reposition_scene()
+	if snow_weather != null and camera != null:
+		snow_weather.reset_around(_camera_current, Vector2(get_viewport_rect().size) / camera.zoom)
 	_last_explore_rect = Rect2i()
 	_boundary_dirty = true
 	_update_streaming_boundary()
@@ -2107,8 +2193,7 @@ func _physics_process(delta: float) -> void:
 		_refresh_streaming_windows()
 	# 物理帧里的景深切换、原点迁移和旧实例回收也会改变边界，须在下一次角色移动前更新。
 	_update_streaming_boundary()
-	if _can_player_collect_drops():
-		_drop_system.collect_near(player.position, hotbar.inventory)
+	_collect_player_drops()
 	_camera_previous = _camera_current
 	var weight := 1.0 - exp(-player.camera_follow_speed * delta)
 	_camera_current = _camera_current.lerp(player.position + _camera_framing, weight)
@@ -2122,6 +2207,8 @@ func _shift_origin(coordinate: Vector2i) -> void:
 	player.reset_physics_interpolation()
 	_camera_previous -= shift
 	_camera_current -= shift
+	if snow_weather != null:
+		snow_weather.shift_origin(shift)
 	_reposition_scene()
 
 
@@ -2168,6 +2255,9 @@ func _update_atmosphere() -> void:
 
 func _update_day_night(delta: float) -> void:
 	_day_night.advance(delta)
+	if dynamic_lighting_enabled and cloud_shadows_enabled and cloud_shadow_strength > 0.0:
+		var uv_step := CLOUD_DRIFT_DIRECTION * (cloud_shadow_speed_px * delta / cloud_world_period_px)
+		_cloud_drift_uv = (_cloud_drift_uv + uv_step).posmod(1.0)
 	if _day_night.pop_save_dirty() and _time_save_timer < 0.0:
 		_time_save_timer = LOGISTICS_SAVE_DEBOUNCE
 	if _time_save_timer >= 0.0:
@@ -2226,6 +2316,7 @@ func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 
 	var glow := float(sample["night_glow"])
 	_update_night_point_lights(glow)
+	_update_world_atmosphere(glow)
 	if time_badge != null:
 		time_badge.set_time_display(
 			_day_night.day_count,
@@ -2235,6 +2326,114 @@ func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 			_day_night.time_hours,
 			_day_night.time_scale
 		)
+
+
+## NoiseTexture2D 异步生成，只在贴图生成或覆盖参数改变时统计一次灰阶分布。
+## 等到实际云场可读再启用遮光，避免初始化时仍未上传的贴图导致全屏暗一下。
+func _refresh_cloud_density_range() -> void:
+	if _cloud_noise == null:
+		return
+	var image := _cloud_noise.get_image()
+	_cloud_texture_ready = image != null and not image.is_empty()
+	if not _cloud_texture_ready or cloud_coverage_ratio <= 0.0:
+		return
+	var density_range := BASE_CLOUD_DENSITY_RANGE
+	if cloud_coverage_ratio < 1.0:
+		# 目前的噪声纹理是灰阶。若以后在场景里给云场加渐变，换算在副本上进行。
+		if image.get_format() != Image.FORMAT_L8:
+			image = image.duplicate() as Image
+			image.convert(Image.FORMAT_L8)
+		var histogram := PackedInt32Array()
+		histogram.resize(256)
+		for level in image.get_data():
+			histogram[level] += 1
+		density_range.x = _cloud_cutoff_for_coverage(histogram, density_range.x, cloud_coverage_ratio)
+		density_range.y = _cloud_cutoff_for_coverage(histogram, density_range.y, cloud_coverage_ratio)
+		density_range.y = maxf(density_range.y, density_range.x + 1.0 / 255.0)
+	_atmosphere_material.set_shader_parameter("cloud_density_range", density_range)
+
+
+## 只保留超过原阈值区域中最浓的一部分。对云缘与浓云各计算一次，
+## 使覆盖面积减少后仍有连续的软边与较深的云心。
+static func _cloud_cutoff_for_coverage(histogram: PackedInt32Array, original_cutoff: float, coverage: float) -> float:
+	var original_bin := floori(original_cutoff * 255.0) + 1
+	var original_count := 0
+	for level in range(original_bin, 256):
+		original_count += histogram[level]
+	if original_count == 0:
+		return 1.0
+	var target := float(original_count) * coverage
+	var accumulated := 0
+	for level in range(255, original_bin - 1, -1):
+		var count := histogram[level]
+		if count > 0 and accumulated + count >= target:
+			var fraction := (target - accumulated) / float(count)
+			return maxf(original_cutoff, (float(level) + 0.5 - fraction) / 255.0)
+		accumulated += count
+	return original_cutoff
+
+
+## 光影后处理作为一张世界画面合成，位于世界与 HUD 之间。各效果用独立强度，
+## 同时为零时直接隐藏整层，避免让渲染器为了零效果复制世界画面。
+func _update_world_atmosphere(night_glow: float) -> void:
+	if not dynamic_lighting_enabled:
+		world_atmosphere.hide()
+		return
+	var hour := _day_night.time_hours
+	# 早晚分别用两个平滑窗口淡入和淡出。与世界原有的日照方向一致，清晨从东侧入光。
+	var morning := smoothstep(5.75, 7.0, hour) * (1.0 - smoothstep(7.25, 9.5, hour))
+	var evening := smoothstep(16.5, 18.5, hour) * (1.0 - smoothstep(18.9, 20.0, hour))
+	var cloud_active := cloud_shadows_enabled and cloud_coverage_ratio > 0.0 and _cloud_texture_ready
+	var shade := cloud_shadow_strength * (1.0 - smoothstep(0.30, 0.85, night_glow)) if cloud_active else 0.0
+	var grade := day_color_grade_strength if day_color_grade_enabled else 0.0
+	var shafts := sun_shaft_strength * maxf(morning, evening) if sun_shafts_enabled else 0.0
+	var mist := distance_mist_strength if depth_enabled else 0.0
+	var blur := depth_blur_strength if depth_enabled else 0.0
+	world_atmosphere.visible = shade > 0.0 or grade > 0.0 or shafts > 0.0 or mist > 0.0 or blur > 0.0
+	if not world_atmosphere.visible:
+		return
+	var fx := _atmosphere_material
+	fx.set_shader_parameter("cloud_strength", shade)
+	fx.set_shader_parameter("grade_strength", grade)
+	fx.set_shader_parameter("shaft_strength", shafts)
+	fx.set_shader_parameter("mist_strength", mist)
+	fx.set_shader_parameter("blur_strength", blur)
+	if mist > 0.0 or blur > 0.0:
+		# 从投影脚点算当前角色中心行。保留角色所在整条横向焦带，镜头缓慢跟随时也不糊角色。
+		var foot := _projection.project_drawn(player.position)
+		var body_y := foot.y + player_sprite.position.y * _projection.drawn_scale_at(player.position.y)
+		var focus_y := (body_y - _projection.view_center.y) / _projection.view_height + 0.5
+		fx.set_shader_parameter("focus_y", clampf(focus_y, 0.18, 0.82))
+	if blur > 0.0:
+		fx.set_shader_parameter("logical_pixel_uv", Vector2.ONE / Vector2(get_viewport_rect().size))
+		fx.set_shader_parameter("blur_radius_px", depth_blur_radius_px)
+	if mist > 0.0:
+		# haze_color_shader 已为 CanvasModulate 预补偿，这里读到的是合成后的世界画面，先乘回环境光。
+		var haze: Color = _current_lighting["haze_color_shader"]
+		var ambient: Color = _current_lighting["ambient_light"]
+		var mist_color := (haze * ambient).lerp(Color(0.74, 0.79, 0.82), lerpf(0.65, 0.18, night_glow))
+		fx.set_shader_parameter("mist_color", mist_color)
+	if grade > 0.0:
+		fx.set_shader_parameter("grade_temperature", morning * 0.65 + evening * 0.90 - night_glow * 0.60)
+		fx.set_shader_parameter("night_weight", night_glow)
+	if shafts > 0.0:
+		fx.set_shader_parameter("sun_from_right", morning > evening)
+	if shade > 0.0 or shafts > 0.0:
+		fx.set_shader_parameter("view_extent", Vector2(get_viewport_rect().size) / camera.zoom)
+	if shade > 0.0:
+		# 先在标量中用绝对原点取模，再加相机的局部地面坐标。避免把大世界坐标直接
+		# 压进 Vector2，让迁移原点前后对同一绝对格采样时仍有亚像素精度。
+		var origin_phase := Vector2(
+			fposmod(float(_origin_chunk.x) * Generator.PIXELS, cloud_world_period_px),
+			fposmod(float(_origin_chunk.y) * Generator.PIXELS, cloud_world_period_px)
+		)
+		var local_center := _projection.view_to_ground(_projection.view_center)
+		var cloud_center := (origin_phase + local_center) / cloud_world_period_px - _cloud_drift_uv
+		fx.set_shader_parameter("cloud_center_uv", cloud_center.posmod(1.0))
+		fx.set_shader_parameter("cloud_world_period_px", cloud_world_period_px)
+		fx.set_shader_parameter("ground_y_scale", _projection.y_scale)
+		fx.set_shader_parameter("view_height", _projection.view_height)
+		fx.set_shader_parameter("perspective_strength", _projection.perspective_strength)
 
 
 func _update_night_point_lights(glow: float) -> void:
@@ -2250,6 +2449,7 @@ func _update_night_point_lights(glow: float) -> void:
 	if _spawn_base != null:
 		lights.append({
 			"view_pos": _spawn_base.position,
+			"glow_offset": _spawn_base.beacon.transform * _base_beacon_emitter_local(),
 			"radius": 178.0,
 			"height": 50.0,
 			"energy": 1.45,
@@ -2261,6 +2461,44 @@ func _update_night_point_lights(glow: float) -> void:
 	_day_night.update_point_lights(_projection, _projection.y_scale, cam_center, view_extent, lights, glow)
 
 
+## 收集有投影预算的灯所覆盖的轮廓。区域已由显示坐标反投影到压缩后的局部地平面，
+## 直接读取当前挂在画面上的区块与建造实例，树被砍或墙被拆后下一次更新就会消失。
+func _collect_night_occluders(light_bounds: Array[Rect2]) -> Array[Rect2]:
+	var chunks: Dictionary[Vector2i, bool] = {}
+	for bound in light_bounds:
+		# 大树和大岩可能跨区块，显示实例归左上根格。查区块时留 2 格，随后按实际灯范围筛形状。
+		var search := bound.grow(float(Generator.CELL_SIZE) * 2.0)
+		var first := Generator.cell_to_chunk(world_cell_at_view(search.position))
+		var last := Generator.cell_to_chunk(world_cell_at_view(search.end))
+		for y in range(first.y, last.y + 1):
+			for x in range(first.x, last.x + 1):
+				chunks[Vector2i(x, y)] = true
+
+	var blockers: Array[Rect2] = []
+	for coordinate in chunks:
+		var chunk_view: ChunkView = _active.get(coordinate)
+		if chunk_view == null:
+			continue
+		for prop: WorldVisuals.PropView in chunk_view.solid_props:
+			var size := (prop.collider.shape as RectangleShape2D).size
+			# 树木只用下移后的树根挡光，岩石使用贴近底座的轮廓。宽度从各自的占地碰撞尺寸推导。
+			size *= Vector2(0.40, 0.48) if prop.placement.is_tree() else Vector2(0.78, 0.66)
+			_append_night_occluder(Rect2(prop.node.position - size * 0.5, size), light_bounds, blockers)
+		for view: BuildSystem.StructureView in _build_system.get_chunk_structures(coordinate):
+			# 安全城门的蓝色光面可透光，只有实体石墙沿完整占地挡光。
+			if view.structure_id == BuildSystem.StructureId.STONE_WALL and view.collider != null:
+				var size := (view.collider.shape as RectangleShape2D).size
+				_append_night_occluder(Rect2(view.node.position - size * 0.5, size), light_bounds, blockers)
+	return blockers
+
+
+static func _append_night_occluder(rect: Rect2, light_bounds: Array[Rect2], blockers: Array[Rect2]) -> void:
+	for bound in light_bounds:
+		if bound.intersects(rect):
+			blockers.append(rect)
+			return
+
+
 func _sync_player_shadow() -> void:
 	_player_shadow.animation = player_sprite.animation
 	_player_shadow.frame = player_sprite.frame
@@ -2269,6 +2507,7 @@ func _sync_player_shadow() -> void:
 
 
 func _reposition_scene() -> void:
+	world_audio.stop_all()
 	for coordinate in _active:
 		_project_ground(_active[coordinate].terrain, coordinate * Generator.SIDE)
 	for chunk_view: ChunkView in _active.values():
@@ -2372,6 +2611,19 @@ func _draw_combat_effects() -> void:
 	_enemy_system.draw_combat_effects(combat_effects, _main_base_health, float(maxi(50, main_base_max_health)))
 
 
+## 普通帧和物理帧都可以拾取，只有本次确实插入了物品才发声。一次吸取多件只播放一次。
+func _collect_player_drops() -> void:
+	if _can_player_collect_drops() and _drop_system.collect_near(player.position, hotbar.inventory) > 0:
+		world_audio.play_at(WorldAudio.Cue.PICKUP, player.position)
+
+
+## 工厂系统扣除弹药后从同一回调派发弹道与声效。枪口坐标先由绝对地面换成局部显示坐标。
+func _on_turret_shot(from_ground: Vector2, to_ground: Vector2) -> void:
+	_enemy_system.add_bullet_tracer(from_ground, to_ground)
+	var source_view := _projection.ground_to_view(from_ground - _local_origin_pixels())
+	world_audio.play_at(WorldAudio.Cue.TURRET, source_view)
+
+
 func _on_structures_changed(coordinate: Vector2i) -> void:
 	_enemy_system.invalidate_chunk_cache(coordinate)
 	_factory_system.invalidate_wire_paths()
@@ -2387,6 +2639,18 @@ func _on_enemy_alert(tier: int, message: String) -> void:
 func _on_shadow_killed() -> void:
 	_enemies_killed += 1
 	if _combat_save_timer < 0.0:
+		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
+
+
+## 在战斗更新中按真实帧间隔持续回复主基地。不依赖基地是否在可见区块，
+## 耐久归零仍按受击入口结算游戏结束。复用战斗存档，只在跨过整数或回满时安排自动保存。
+func _regenerate_main_base(delta: float) -> void:
+	var max_health := float(maxi(50, main_base_max_health))
+	if main_base_regen_per_second <= 0.0 or _main_base_health <= 0.0 or _main_base_health >= max_health:
+		return
+	var before := _main_base_health
+	_main_base_health = minf(max_health, before + main_base_regen_per_second * delta)
+	if _combat_save_timer < 0.0 and (floori(_main_base_health) > floori(before) or _main_base_health >= max_health):
 		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
 
 
@@ -2502,6 +2766,8 @@ func _respawn_player_at_main_base() -> void:
 	_camera_previous = _camera_current
 	_update_camera()
 	_reposition_scene()
+	if snow_weather != null and camera != null:
+		snow_weather.reset_around(_camera_current, Vector2(get_viewport_rect().size) / camera.zoom)
 	_last_explore_rect = Rect2i()
 	_boundary_dirty = true
 	_update_streaming_boundary()
@@ -2789,6 +3055,12 @@ func _base_beacon_screen_transform() -> Transform2D:
 	return get_canvas_transform() * _base_beacon_world_transform()
 
 
+## 信标光柱和夜间局部泛光共用同一个贴图灯口。坐标先交给信标自身的缩放，再用整张精灵的根点透视。
+func _base_beacon_emitter_local() -> Vector2:
+	var sprite_rect := _spawn_base.beacon.get_rect()
+	return Vector2(sprite_rect.get_center().x, sprite_rect.position.y + 2.0)
+
+
 func _update_base_beam() -> void:
 	if _spawn_base == null or not _spawn_base.beacon.is_visible_in_tree():
 		beam_anchor.hide()
@@ -2802,14 +3074,15 @@ func _update_base_beam() -> void:
 	var visible_body := Rect2(first, last - first).abs()
 	var viewport_rect := get_viewport_rect()
 	# 按信标本体判断出屏。即使一段假设的光线还会贯穿视口，本体离屏时也必须收掉。
-	var emitter_screen := screen_transform * Vector2(sprite_rect.get_center().x, sprite_rect.position.y + 2.0)
+	var emitter_local := _base_beacon_emitter_local()
+	var emitter_screen := screen_transform * emitter_local
 	var show_beam := viewport_rect.intersects(visible_body) and emitter_screen.y > viewport_rect.position.y
 	beam_anchor.visible = show_beam
 	base_beam.visible = show_beam
 	if not show_beam:
 		return
 	# 光柱挂在 YSorted/BeamAnchor 下，用信标根部坐标参与 2.5D 遮挡排序，矩形伸向当前视口顶边。
-	var emitter_world := world_transform * Vector2(sprite_rect.get_center().x, sprite_rect.position.y + 2.0)
+	var emitter_world := world_transform * emitter_local
 	var top_world := get_canvas_transform().affine_inverse() * Vector2(emitter_screen.x, viewport_rect.position.y)
 	var world_scale := world_transform.x.length() / SpawnBase.SPIRE_VISUAL_SCALE
 	var width := base_beam_width * world_scale
@@ -2830,7 +3103,7 @@ func _update_hud() -> void:
 	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
 	var cell := world_cell_at_view(player.position)
 	var biome_name := Generator.biome_display_name(_generator.biome_id_at(cell)) if _generator != null else "森林"
-	var text := "%s（种子 %d） · %s   ·   F2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, biome_name, perspective_label]
+	var text := "%s（种子 %d） · %s\nF2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, biome_name, perspective_label]
 	if not _storage_error.is_empty():
 		text += "\n区块存档错误。加载暂停，详见 Output。"
 	elif not _movement_ready:
@@ -2854,6 +3127,11 @@ func _update_hud() -> void:
 			text += _mining_system.format_target_debug(target_cell)
 	if seed_label.text != text:
 		seed_label.text = text
+
+
+func _fit_status_readout() -> void:
+	seed_label.size.y = seed_label.get_combined_minimum_size().y
+	alert_banner.position.y = seed_label.position.y + seed_label.size.y + 4.0
 
 
 func _update_hover_tooltip(delta: float) -> void:

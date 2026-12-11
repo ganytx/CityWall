@@ -1,176 +1,11 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scenes/chunk_world/base_craft_panel.gd" id="1_craft"]
 [ext_resource type="Texture2D" path="res://assets/items/basic_extractor.png" id="2_icon"]
 [ext_resource type="Script" path="res://scenes/chunk_world/trash_drop_zone.gd" id="3_trash"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
-content_margin_left = 12.0
-content_margin_top = 10.0
-content_margin_right = 12.0
-content_margin_bottom = 12.0
-bg_color = Color(0.075, 0.108, 0.122, 0.97)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.78, 0.65, 0.44, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0.015, 0.025, 0.032, 0.65)
-shadow_size = 4
-shadow_offset = Vector2(0, 3)
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_inset"]
-content_margin_left = 8.0
-content_margin_top = 8.0
-content_margin_right = 8.0
-content_margin_bottom = 8.0
-bg_color = Color(0.052, 0.078, 0.09, 0.94)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.26, 0.31, 0.31, 0.9)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pedestal"]
-content_margin_left = 4.0
-content_margin_top = 4.0
-content_margin_right = 4.0
-content_margin_bottom = 4.0
-bg_color = Color(0.11, 0.15, 0.165, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.65, 0.54, 0.36, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_close_normal"]
-content_margin_left = 4.0
-content_margin_top = 2.0
-content_margin_right = 4.0
-content_margin_bottom = 2.0
-bg_color = Color(0.12, 0.16, 0.175, 0.95)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.42, 0.38, 0.3, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_close_hover"]
-content_margin_left = 4.0
-content_margin_top = 2.0
-content_margin_right = 4.0
-content_margin_bottom = 2.0
-bg_color = Color(0.24, 0.16, 0.15, 0.98)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.86, 0.52, 0.42, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_normal"]
-bg_color = Color(0.095, 0.132, 0.145, 0.95)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.22, 0.27, 0.27, 0.85)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_hover"]
-bg_color = Color(0.145, 0.195, 0.205, 0.98)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.56, 0.49, 0.35, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_row_selected"]
-bg_color = Color(0.175, 0.225, 0.215, 1)
-border_width_left = 2
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.91, 0.69, 0.35, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_ready"]
-bg_color = Color(0.54, 0.39, 0.18, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.94, 0.76, 0.42, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_ready_hover"]
-bg_color = Color(0.66, 0.48, 0.22, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.85, 0.52, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_craft_dim"]
-bg_color = Color(0.14, 0.175, 0.185, 0.96)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.32, 0.36, 0.36, 0.95)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
 [node name="BaseCraftPanel" type="CenterContainer"]
+texture_filter = 1
 visible = false
 anchors_preset = 15
 anchor_right = 1.0
@@ -181,17 +16,11 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 0
 script = ExtResource("1_craft")
-row_normal_style = SubResource("StyleBoxFlat_row_normal")
-row_hover_style = SubResource("StyleBoxFlat_row_hover")
-row_selected_style = SubResource("StyleBoxFlat_row_selected")
-craft_ready_style = SubResource("StyleBoxFlat_craft_ready")
-craft_ready_hover_style = SubResource("StyleBoxFlat_craft_ready_hover")
-craft_dim_style = SubResource("StyleBoxFlat_craft_dim")
 
 [node name="Card" type="PanelContainer" parent="."]
 custom_minimum_size = Vector2(444, 0)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+theme_type_variation = &"WorkshopCard"
 
 [node name="Content" type="VBoxContainer" parent="Card"]
 layout_mode = 2
@@ -244,14 +73,12 @@ theme_override_font_sizes/font_size = 10
 text = "产量统计"
 
 [node name="Close" type="Button" parent="Card/Content/Header"]
+theme_type_variation = &"CloseButton"
 custom_minimum_size = Vector2(22, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_colors/font_color = Color(0.92, 0.88, 0.76, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_close_normal")
-theme_override_styles/hover = SubResource("StyleBoxFlat_close_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_close_hover")
 text = "×"
 
 [node name="Divider" type="ColorRect" parent="Card/Content"]
@@ -314,7 +141,7 @@ theme_override_constants/separation = 10
 [node name="ListPanel" type="PanelContainer" parent="Card/Content/CraftPage/DetailPage/Body"]
 custom_minimum_size = Vector2(174, 154)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+theme_type_variation = &"WorkshopInset"
 
 [node name="Scroll" type="ScrollContainer" parent="Card/Content/CraftPage/DetailPage/Body/ListPanel"]
 layout_mode = 2
@@ -328,7 +155,7 @@ theme_override_constants/separation = 4
 [node name="DetailPanel" type="PanelContainer" parent="Card/Content/CraftPage/DetailPage/Body"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+theme_type_variation = &"WorkshopInset"
 
 [node name="DetailBox" type="VBoxContainer" parent="Card/Content/CraftPage/DetailPage/Body/DetailPanel"]
 layout_mode = 2
@@ -341,7 +168,7 @@ theme_override_constants/separation = 8
 [node name="IconPedestal" type="PanelContainer" parent="Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Preview"]
 custom_minimum_size = Vector2(38, 38)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_pedestal")
+theme_type_variation = &"ItemPedestal"
 
 [node name="Icon" type="TextureRect" parent="Card/Content/CraftPage/DetailPage/Body/DetailPanel/DetailBox/Preview/IconPedestal"]
 texture_filter = 1
@@ -419,7 +246,7 @@ text = "一键存料"
 
 [node name="StoragePanel" type="PanelContainer" parent="Card/Content/StoragePage"]
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+theme_type_variation = &"WorkshopInset"
 
 [node name="StorageScroll" type="ScrollContainer" parent="Card/Content/StoragePage/StoragePanel"]
 custom_minimum_size = Vector2(356, 86)
@@ -451,6 +278,7 @@ theme_override_constants/v_separation = 3
 columns = 10
 
 [node name="TrashZone" type="PanelContainer" parent="Card/Content/StoragePage/BagRow"]
+theme_type_variation = &"TrashWell"
 custom_minimum_size = Vector2(56, 44)
 layout_mode = 2
 script = ExtResource("3_trash")
@@ -529,7 +357,7 @@ horizontal_alignment = 2
 
 [node name="StatsPanel" type="PanelContainer" parent="Card/Content/StatsPage"]
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_inset")
+theme_type_variation = &"WorkshopInset"
 
 [node name="StatsScroll" type="ScrollContainer" parent="Card/Content/StatsPage/StatsPanel"]
 custom_minimum_size = Vector2(400, 146)

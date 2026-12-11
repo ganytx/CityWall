@@ -1,6 +1,7 @@
 extends Node2D
 ## 机枪塔可旋转炮头与弹药指示条视图：挂于 1×1 机枪塔底座下方，与底座共用透视根点实现零漂移旋转与紧凑弹药显示。
 
+const StatusMeter = preload("res://scenes/chunk_world/world_status_meter.gd")
 const BARREL_PIVOT := Vector2(0.0, -14.0)
 const BOUNDS := Rect2(-24.0, -38.0, 48.0, 48.0)
 const AMMO_BAR_RECT := Rect2(-10.0, -31.0, 20.0, 3.0)
@@ -33,11 +34,7 @@ func _draw() -> void:
 		draw_set_transform(BARREL_PIVOT, aim_angle, Vector2.ONE)
 		draw_texture(barrel_texture, -barrel_texture.get_size() * 0.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var border_color := Color(0.10, 0.14, 0.18, 0.92) if powered else Color(0.72, 0.25, 0.22, 0.95)
-	draw_rect(AMMO_BAR_RECT, border_color)
-	var inner := AMMO_BAR_RECT.grow(-0.5)
-	draw_rect(inner, Color(0.13, 0.18, 0.24, 0.92))
-	if ammo > 0 and max_ammo > 0:
-		var ratio := clampf(float(ammo) / float(max_ammo), 0.0, 1.0)
-		var fill_color := Color(0.32, 0.84, 0.98, 0.96) if powered else Color(0.92, 0.72, 0.28, 0.88)
-		draw_rect(Rect2(inner.position, Vector2(inner.size.x * ratio, inner.size.y)), fill_color)
+	# 供电时用信标青，停电时保留暖色警示。弹药上限由 set_state 保证至少为 1。
+	var frame := Color("#142330") if powered else Color("#a34c47")
+	var tint := Color("#69d7e1") if powered else Color("#e2b66d")
+	StatusMeter.draw_meter(self, AMMO_BAR_RECT, float(ammo) / max_ammo, tint, frame)

@@ -12,8 +12,6 @@ signal selected_item_changed(item: ItemDefinition)
 signal selection_changed(index: int)
 
 @export_range(1, 12, 1) var slot_count: int = 10
-@export var slot_style: StyleBox
-@export var selected_slot_style: StyleBox
 ## 切换物品栏或选中新物品后名称提示显示的总时长（秒，含末尾 0.6s 淡出）。
 @export_range(0.5, 5.0, 0.1) var name_display_duration: float = 1.8
 
@@ -122,7 +120,8 @@ func _show_item_name(item: ItemDefinition) -> void:
 
 func _on_slot_input(event: InputEvent, index: int) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		select_slot(index)
+		if select_slot(index):
+			InterfaceAudio.play_click()
 		_panels[index].accept_event()
 
 
@@ -156,9 +155,6 @@ func select_slot(index: int) -> bool:
 
 
 func _refresh_selection() -> void:
+	# 两种主题槽位共用 3 px 内容边距，切换时图标和数量的位置保持一致。
 	for i in range(_panels.size()):
-		var style := selected_slot_style if i == selected_index else slot_style
-		if style != null:
-			_panels[i].add_theme_stylebox_override("panel", style)
-		else:
-			_panels[i].remove_theme_stylebox_override("panel")
+		_panels[i].theme_type_variation = &"SelectedInventorySlot" if i == selected_index else &"InventorySlot"

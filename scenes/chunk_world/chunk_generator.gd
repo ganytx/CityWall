@@ -110,6 +110,10 @@ var grass_density: float
 ## 生态分布与分生态资源参数（默认单片约 8～9 区块，由 ChunkWorld 统一配置同步）。
 var biome_cell_side: int = 46
 var biome_blend_cells: float = 5.5
+var forest_biome_weight: float = 0.40
+var plains_biome_weight: float = 0.36
+var snow_biome_weight: float = 0.12
+var desert_biome_weight: float = 0.12
 var plains_tree_density: float = 0.14
 var snow_tree_density: float = 0.30
 var forest_rock_chance: float = 0.36
@@ -243,10 +247,9 @@ func _biome_cell_site(macro_cell: Vector2i) -> Vector2:
 func _biome_kind_for_macro(macro_cell: Vector2i) -> int:
 	if macro_cell == Vector2i.ZERO:
 		return BiomeId.FOREST
-	# 主基地周围 4 个正交近邻固定分配 2 平原 + 1 雪地 + 1 沙漠（顺序随种子洗牌），避免坏种子找不到某类矿脉。
+	# 内圈 4 个正交近邻只铺设温带生态（森林/平原），避免刚出基地即被沙漠与雪地紧贴包围。
 	if absi(macro_cell.x) + absi(macro_cell.y) == 1:
-		var pool: Array[int] = [BiomeId.PLAINS, BiomeId.SNOW, BiomeId.DESERT, BiomeId.PLAINS]
-		var perm_seed := _word(Vector2i.ZERO, Channel.BIOME_NEIGHBOR_ORDER)
+		var inner_pool: Array[int] = [BiomeId.FOREST, BiomeId.PLAINS, BiomeId.PLAINS, BiomeId.FOREST]
 		var slot := 0
 		if macro_cell == Vector2i(1, 0):
 			slot = 0
@@ -256,20 +259,45 @@ func _biome_kind_for_macro(macro_cell: Vector2i) -> int:
 			slot = 2
 		else:
 			slot = 3
-		for idx in range(3, 0, -1):
-			var swap_idx: int = (perm_seed >> (idx * 3)) % (idx + 1)
-			var tmp: int = pool[idx]
-			pool[idx] = pool[swap_idx]
-			pool[swap_idx] = tmp
-		return pool[slot]
-	var roll := _unit(macro_cell, Channel.BIOME_KIND)
-	if roll < 0.28:
+		return _pick_shuffled_biome(inner_pool, slot, _word(Vector2i.ZERO, Channel.BIOME_NEIGHBOR_ORDER))
+	# 次近对角 4 格保底各分布 1 处雪地与沙漠（约 4 区块外），既降低总体频次又确保任一种子均有雪地水晶与沙漠铜矿。
+	if absi(macro_cell.x) == 1 and absi(macro_cell.y) == 1:
+		var diag_pool: Array[int] = [BiomeId.SNOW, BiomeId.DESERT, BiomeId.FOREST, BiomeId.PLAINS]
+		var d_slot := 0
+		if macro_cell == Vector2i(1, 1):
+			d_slot = 0
+		elif macro_cell == Vector2i(-1, 1):
+			d_slot = 1
+		elif macro_cell == Vector2i(-1, -1):
+			d_slot = 2
+		else:
+			d_slot = 3
+		return _pick_shuffled_biome(diag_pool, d_slot, _word(Vector2i.ONE, Channel.BIOME_NEIGHBOR_ORDER))
+
+	var wf := maxf(0.0, forest_biome_weight)
+	var wp := maxf(0.0, plains_biome_weight)
+	var ws := maxf(0.0, snow_biome_weight)
+	var wd := maxf(0.0, desert_biome_weight)
+	var w_total := wf + wp + ws + wd
+	if w_total <= 0.0001:
 		return BiomeId.FOREST
-	if roll < 0.56:
+	var roll := _unit(macro_cell, Channel.BIOME_KIND) * w_total
+	if roll < wf:
+		return BiomeId.FOREST
+	if roll < wf + wp:
 		return BiomeId.PLAINS
-	if roll < 0.78:
+	if roll < wf + wp + ws:
 		return BiomeId.SNOW
 	return BiomeId.DESERT
+
+
+static func _pick_shuffled_biome(pool: Array[int], slot: int, perm_seed: int) -> int:
+	for idx in range(pool.size() - 1, 0, -1):
+		var swap_idx: int = (perm_seed >> (idx * 3)) % (idx + 1)
+		var tmp: int = pool[idx]
+		pool[idx] = pool[swap_idx]
+		pool[swap_idx] = tmp
+	return pool[slot]
 
 
 func _voronoi_weights_at(warped: Vector2) -> Color:

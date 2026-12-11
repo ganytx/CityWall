@@ -19,6 +19,7 @@ polygon = PackedVector2Array(-768, -512, 768, -512, 768, 512, -768, 512)
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="MovementHint" type="Label" parent="HUD"]
+texture_filter = 1
 offset_left = 11.0
 offset_top = 8.0
 mouse_filter = 2

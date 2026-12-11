@@ -242,8 +242,10 @@ func _screen_to_cell(local_pos: Vector2) -> Vector2:
 
 
 func _draw() -> void:
+	# 地图数据层继续按世界格绘制，界面角标与提示框复用外层 HUD 的像素主题。
+	var chip_style := get_theme_stylebox(&"map_chip", &"CityWallSkin")
 	# 1. 未探索战争迷雾底色与微弱区块网格。
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.080, 0.095, 1.0))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#0e181e"))
 	if _map_system == null:
 		return
 
@@ -323,14 +325,13 @@ func _draw() -> void:
 	# 5. 小地图专属提示角标：「M 地图」与可传送青色指示灯；大地图专属像素高亮与悬停提示。
 	if not is_full_map:
 		if font != null:
-			draw_rect(Rect2(2.0, size.y - 13.0, 34.0, 11.0), Color(0.05, 0.08, 0.09, 0.78))
-			draw_string(font, Vector2(4.0, size.y - 4.0), "M 地图", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.95, 0.92, 0.79, 0.95))
+			draw_style_box(chip_style, Rect2(2.0, size.y - 13.0, 36.0, 11.0))
+			draw_string(font, Vector2(6.0, size.y - 4.0), "M 地图", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.95, 0.92, 0.79, 0.95))
 		if in_tp:
-			var badge_rect := Rect2(size.x - 30.0, 2.0, 28.0, 11.0)
-			draw_rect(badge_rect, Color(0.08, 0.26, 0.30, 0.92))
-			draw_rect(badge_rect, Color(0.32, 0.94, 1.0, 0.92), false, 1.0)
+			var badge_rect := Rect2(size.x - 34.0, 2.0, 32.0, 11.0)
+			draw_style_box(chip_style, badge_rect)
 			if font != null:
-				draw_string(font, Vector2(size.x - 27.0, 10.5), "可传送", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.76, 0.98, 1.0, 1.0))
+				draw_string(font, Vector2(size.x - 30.0, 11.0), "可传送", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.76, 0.98, 1.0, 1.0))
 	elif not _drag_moved and _hover_pixel_ready and not _hovered_pixel.is_empty() and _hover_mouse.x >= 0.0:
 		var h_cell: Vector2i = _hovered_pixel["cell"]
 		var cell_tl := _cell_to_screen(Vector2(h_cell))
@@ -353,9 +354,9 @@ func _draw() -> void:
 				box_pos.y = _hover_mouse.y - box_h - 10.0
 			box_pos.x = clampf(box_pos.x, 6.0, maxf(6.0, size.x - box_w - 6.0))
 			box_pos.y = clampf(box_pos.y, 6.0, maxf(6.0, size.y - box_h - 6.0))
-			var tip_rect := Rect2(box_pos, Vector2(box_w, box_h))
-			draw_rect(tip_rect, Color(0.05, 0.08, 0.10, 0.94))
-			draw_rect(tip_rect, Color(0.84, 0.70, 0.34, 0.92), false, 1.0)
+			box_pos = box_pos.round()
+			var tip_rect := Rect2(box_pos, Vector2(ceilf(box_w), box_h))
+			draw_style_box(get_theme_stylebox(&"panel", &"WorldTooltip"), tip_rect)
 			var swatch_color: Color = _hovered_pixel.get("color", Color(0.95, 0.88, 0.58, 1.0))
 			draw_rect(Rect2(box_pos + Vector2(7.0, 7.0), Vector2(8.0, 8.0)), swatch_color)
 			draw_string(font, box_pos + Vector2(19.0, 15.0), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.97, 0.93, 0.80, 1.0))

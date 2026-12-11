@@ -1,0 +1,724 @@
+[gd_resource type="Theme" load_steps=55 format=3]
+
+; 《城墙》全局界面。图集的固定角块存放石板切角与青铜铆点，内容边距独立于绘制尺寸。
+
+[ext_resource type="Texture2D" path="res://assets/ui/pixel_atlas.png" id="1_atlas"]
+
+[sub_resource type="StyleBoxTexture" id="Dialog"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="DangerDialog"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Workshop"]
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Inset"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Pedestal"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Map"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(81, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Badge"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="WorldTip"]
+content_margin_left = 2.0
+content_margin_top = 2.0
+content_margin_right = 2.0
+content_margin_bottom = 2.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Tooltip"]
+content_margin_left = 7.0
+content_margin_top = 5.0
+content_margin_right = 7.0
+content_margin_bottom = 5.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Readout"]
+content_margin_left = 7.0
+content_margin_top = 4.0
+content_margin_right = 7.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Tray"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Slot"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 21, 18, 18)
+texture_margin_left = 4.0
+texture_margin_top = 4.0
+texture_margin_right = 4.0
+texture_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxTexture" id="SelectedSlot"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Save"]
+content_margin_left = 8.0
+content_margin_top = 6.0
+content_margin_right = 8.0
+content_margin_bottom = 6.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="RecentSave"]
+content_margin_left = 8.0
+content_margin_top = 6.0
+content_margin_right = 8.0
+content_margin_bottom = 6.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(81, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="MapChip"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 21, 18, 18)
+texture_margin_left = 4.0
+texture_margin_top = 4.0
+texture_margin_right = 4.0
+texture_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxTexture" id="Trash"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="TrashActive"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Night"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 81, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Alert1"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 81, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Alert2"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 81, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Alert3"]
+content_margin_left = 10.0
+content_margin_top = 4.0
+content_margin_right = 10.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(81, 81, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Normal"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Hover"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Pressed"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Primary"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="PrimaryHover"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="PrimaryPressed"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(81, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Disabled"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Danger"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="DangerHover"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="DangerPressed"]
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Close"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="CloseHover"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="ClosePressed"]
+content_margin_left = 4.0
+content_margin_top = 2.0
+content_margin_right = 4.0
+content_margin_bottom = 2.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Row"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 1, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="RowHover"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="RowPressed"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(21, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="RowSelected"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 21, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Craft"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(41, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="CraftHover"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="CraftDim"]
+content_margin_left = 1.0
+content_margin_top = 1.0
+content_margin_right = 1.0
+content_margin_bottom = 1.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Input"]
+content_margin_left = 6.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(61, 61, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="InputDisabled"]
+content_margin_left = 6.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 41, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxTexture" id="Scrollbar"]
+content_margin_left = 3.5
+content_margin_top = 3.5
+content_margin_right = 3.5
+content_margin_bottom = 3.5
+texture = ExtResource("1_atlas")
+region_rect = Rect2(81, 61, 8, 8)
+texture_margin_left = 3.0
+texture_margin_top = 3.0
+texture_margin_right = 3.0
+texture_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxTexture" id="Thumb"]
+content_margin_left = 3.5
+content_margin_top = 3.5
+content_margin_right = 3.5
+content_margin_bottom = 3.5
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 61, 8, 8)
+texture_margin_left = 3.0
+texture_margin_top = 3.0
+texture_margin_right = 3.0
+texture_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxTexture" id="ThumbHot"]
+content_margin_left = 3.5
+content_margin_top = 3.5
+content_margin_right = 3.5
+content_margin_bottom = 3.5
+texture = ExtResource("1_atlas")
+region_rect = Rect2(1, 81, 8, 8)
+texture_margin_left = 3.0
+texture_margin_top = 3.0
+texture_margin_right = 3.0
+texture_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxTexture" id="Focus"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+texture = ExtResource("1_atlas")
+region_rect = Rect2(101, 81, 18, 18)
+texture_margin_left = 6.0
+texture_margin_top = 6.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+expand_margin_left = 1.0
+expand_margin_top = 1.0
+expand_margin_right = 1.0
+expand_margin_bottom = 1.0
+draw_center = false
+
+[sub_resource type="AtlasTexture" id="Icon_beacon"]
+atlas = ExtResource("1_atlas")
+region = Rect2(81, 101, 18, 18)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Icon_sun"]
+atlas = ExtResource("1_atlas")
+region = Rect2(1, 101, 11, 11)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Icon_sunset"]
+atlas = ExtResource("1_atlas")
+region = Rect2(21, 101, 11, 11)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Icon_moon"]
+atlas = ExtResource("1_atlas")
+region = Rect2(41, 101, 11, 11)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Icon_trash"]
+atlas = ExtResource("1_atlas")
+region = Rect2(61, 101, 14, 12)
+filter_clip = true
+
+[resource]
+resource_name = "City Wall Pixel UI"
+Button/styles/normal = SubResource("Normal")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Pressed")
+Button/styles/hover_pressed = SubResource("Pressed")
+Button/styles/disabled = SubResource("Disabled")
+Button/styles/focus = SubResource("Focus")
+PrimaryButton/base_type = &"Button"
+PrimaryButton/styles/normal = SubResource("Primary")
+PrimaryButton/styles/hover = SubResource("PrimaryHover")
+PrimaryButton/styles/pressed = SubResource("PrimaryPressed")
+PrimaryButton/styles/hover_pressed = SubResource("PrimaryPressed")
+PrimaryButton/styles/disabled = SubResource("Disabled")
+PrimaryButton/styles/focus = SubResource("Focus")
+DangerButton/base_type = &"Button"
+DangerButton/styles/normal = SubResource("Danger")
+DangerButton/styles/hover = SubResource("DangerHover")
+DangerButton/styles/pressed = SubResource("DangerPressed")
+DangerButton/styles/hover_pressed = SubResource("DangerPressed")
+DangerButton/styles/disabled = SubResource("Disabled")
+DangerButton/styles/focus = SubResource("Focus")
+CloseButton/base_type = &"Button"
+CloseButton/styles/normal = SubResource("Close")
+CloseButton/styles/hover = SubResource("CloseHover")
+CloseButton/styles/pressed = SubResource("ClosePressed")
+CloseButton/styles/hover_pressed = SubResource("ClosePressed")
+CloseButton/styles/disabled = SubResource("Disabled")
+CloseButton/styles/focus = SubResource("Focus")
+Button/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
+Button/colors/font_hover_color = Color(1.0, 0.96078, 0.86667, 1)
+Button/colors/font_pressed_color = Color(1.0, 0.92941, 0.76863, 1)
+Button/colors/font_hover_pressed_color = Color(1.0, 0.92941, 0.76863, 1)
+Button/colors/font_focus_color = Color(1.0, 0.96471, 0.85098, 1)
+Button/colors/font_disabled_color = Color(0.53725, 0.59216, 0.58824, 1)
+DangerButton/colors/font_color = Color(1.0, 0.80784, 0.7451, 1)
+Label/colors/font_color = Color(0.92549, 0.87451, 0.77255, 1)
+TooltipLabel/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
+TooltipPanel/styles/panel = SubResource("Tooltip")
+HudReadout/base_type = &"Label"
+HudReadout/styles/normal = SubResource("Readout")
+Panel/styles/panel = SubResource("Inset")
+PanelContainer/styles/panel = SubResource("Inset")
+DialogCard/base_type = &"PanelContainer"
+DialogCard/styles/panel = SubResource("Dialog")
+DangerDialogCard/base_type = &"PanelContainer"
+DangerDialogCard/styles/panel = SubResource("DangerDialog")
+WorkshopCard/base_type = &"PanelContainer"
+WorkshopCard/styles/panel = SubResource("Workshop")
+WorkshopInset/base_type = &"PanelContainer"
+WorkshopInset/styles/panel = SubResource("Inset")
+ItemPedestal/base_type = &"PanelContainer"
+ItemPedestal/styles/panel = SubResource("Pedestal")
+MapFrame/base_type = &"PanelContainer"
+MapFrame/styles/panel = SubResource("Map")
+HudBadge/base_type = &"PanelContainer"
+HudBadge/styles/panel = SubResource("Badge")
+WorldTooltip/base_type = &"PanelContainer"
+WorldTooltip/styles/panel = SubResource("WorldTip")
+HotbarFrame/base_type = &"PanelContainer"
+HotbarFrame/styles/panel = SubResource("Tray")
+InventorySlot/base_type = &"PanelContainer"
+InventorySlot/styles/panel = SubResource("Slot")
+SelectedInventorySlot/base_type = &"PanelContainer"
+SelectedInventorySlot/styles/panel = SubResource("SelectedSlot")
+SaveRow/base_type = &"PanelContainer"
+SaveRow/styles/panel = SubResource("Save")
+RecentSaveRow/base_type = &"PanelContainer"
+RecentSaveRow/styles/panel = SubResource("RecentSave")
+AlertNight/base_type = &"PanelContainer"
+AlertNight/styles/panel = SubResource("Night")
+AlertMinor/base_type = &"PanelContainer"
+AlertMinor/styles/panel = SubResource("Alert1")
+AlertMajor/base_type = &"PanelContainer"
+AlertMajor/styles/panel = SubResource("Alert2")
+AlertCritical/base_type = &"PanelContainer"
+AlertCritical/styles/panel = SubResource("Alert3")
+TrashWell/base_type = &"PanelContainer"
+TrashWell/styles/panel = SubResource("Trash")
+TrashWellActive/base_type = &"PanelContainer"
+TrashWellActive/styles/panel = SubResource("TrashActive")
+CityWallSkin/styles/workshop_row = SubResource("Row")
+CityWallSkin/styles/workshop_hover = SubResource("RowHover")
+CityWallSkin/styles/workshop_pressed = SubResource("RowPressed")
+CityWallSkin/styles/workshop_selected = SubResource("RowSelected")
+CityWallSkin/styles/craft_ready = SubResource("Craft")
+CityWallSkin/styles/craft_hover = SubResource("CraftHover")
+CityWallSkin/styles/craft_disabled = SubResource("CraftDim")
+CityWallSkin/styles/map_chip = SubResource("MapChip")
+CityWallSkin/icons/beacon = SubResource("Icon_beacon")
+CityWallSkin/icons/sun = SubResource("Icon_sun")
+CityWallSkin/icons/sunset = SubResource("Icon_sunset")
+CityWallSkin/icons/moon = SubResource("Icon_moon")
+CityWallSkin/icons/trash = SubResource("Icon_trash")
+LineEdit/styles/normal = SubResource("Input")
+LineEdit/styles/read_only = SubResource("InputDisabled")
+LineEdit/styles/focus = SubResource("Focus")
+LineEdit/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
+LineEdit/colors/font_placeholder_color = Color(0.60784, 0.66667, 0.64314, 1)
+LineEdit/colors/caret_color = Color(0.96863, 0.87059, 0.63922, 1)
+LineEdit/colors/selection_color = Color(0.21569, 0.40784, 0.39216, 1)
+LineEdit/colors/font_selected_color = Color(1.0, 1.0, 1.0, 1)
+VScrollBar/styles/scroll = SubResource("Scrollbar")
+VScrollBar/styles/scroll_focus = SubResource("Scrollbar")
+VScrollBar/styles/grabber = SubResource("Thumb")
+VScrollBar/styles/grabber_highlight = SubResource("ThumbHot")
+VScrollBar/styles/grabber_pressed = SubResource("ThumbHot")
+HScrollBar/styles/scroll = SubResource("Scrollbar")
+HScrollBar/styles/scroll_focus = SubResource("Scrollbar")
+HScrollBar/styles/grabber = SubResource("Thumb")
+HScrollBar/styles/grabber_highlight = SubResource("ThumbHot")
+HScrollBar/styles/grabber_pressed = SubResource("ThumbHot")

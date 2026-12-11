@@ -1398,8 +1398,13 @@ func collect_night_lights(out_lights: Array[Dictionary]) -> void:
 					})
 			elif sid == StructureId.WATCHTOWER:
 				if _power_system != null and _power_system.is_powered(view.cell):
+					# 灯罩在塔身贴图的上部。读 Sprite2D 当前的 rect 与 transform，
+					# 让泛光跟随立绘缩放和南缘偏移，地面点光仍以占地中心为准。
+					var rect := view.sprite.get_rect()
+					var lamp_pos := rect.position + rect.size * Vector2(0.484, 0.142)
 					out_lights.append({
 						"view_pos": view.node.position,
+						"glow_offset": view.sprite.transform * lamp_pos,
 						"radius": 175.0,
 						"height": 52.0,
 						"energy": 1.38,

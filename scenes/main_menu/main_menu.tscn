@@ -1,55 +1,7 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scenes/main_menu/main_menu.gd" id="1_menu"]
 [ext_resource type="Script" path="res://scenes/main_menu/menu_backdrop.gd" id="2_backdrop"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
-content_margin_left = 18.0
-content_margin_top = 14.0
-content_margin_right = 18.0
-content_margin_bottom = 14.0
-bg_color = Color(0.088, 0.124, 0.138, 0.96)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.78, 0.66, 0.46, 1)
-shadow_color = Color(0.01, 0.02, 0.03, 0.55)
-shadow_size = 6
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
-content_margin_left = 10.0
-content_margin_top = 4.0
-content_margin_right = 10.0
-content_margin_bottom = 4.0
-bg_color = Color(0.095, 0.136, 0.150, 0.94)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.62, 0.54, 0.38, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
-content_margin_left = 10.0
-content_margin_top = 4.0
-content_margin_right = 10.0
-content_margin_bottom = 4.0
-bg_color = Color(0.152, 0.208, 0.220, 0.98)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.92, 0.71, 0.36, 1)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-anti_aliasing = false
 
 [node name="MainMenu" type="Control"]
 texture_filter = 1
@@ -88,7 +40,19 @@ alignment = 1
 layout_mode = 2
 theme_override_constants/separation = 2
 
-[node name="TitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock"]
+[node name="TitleRow" type="HBoxContainer" parent="MainCenter/VBox/TitleBlock"]
+layout_mode = 2
+theme_override_constants/separation = 7
+alignment = 1
+
+[node name="BeaconMark" type="TextureRect" parent="MainCenter/VBox/TitleBlock/TitleRow"]
+custom_minimum_size = Vector2(18, 18)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+stretch_mode = 5
+
+[node name="TitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock/TitleRow"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.89, 0.67, 1)
 theme_override_colors/font_shadow_color = Color(0.03, 0.05, 0.07, 1)
@@ -109,20 +73,18 @@ horizontal_alignment = 1
 custom_minimum_size = Vector2(210, 0)
 layout_mode = 2
 size_flags_horizontal = 4
-theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+theme_type_variation = &"DialogCard"
 
 [node name="Buttons" type="VBoxContainer" parent="MainCenter/VBox/MenuCard"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="NewWorldBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "新世界"
 
 [node name="LoadSaveBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
@@ -130,9 +92,6 @@ custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "加载存档"
 
 [node name="ExitBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
@@ -140,9 +99,6 @@ custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "退出"
 
 [node name="FooterLabel" type="Label" parent="MainCenter/VBox"]
@@ -182,7 +138,7 @@ grow_vertical = 2
 [node name="Card" type="PanelContainer" parent="NewWorldOverlay/Center"]
 custom_minimum_size = Vector2(308, 0)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+theme_type_variation = &"DialogCard"
 
 [node name="Content" type="VBoxContainer" parent="NewWorldOverlay/Center/Card"]
 layout_mode = 2
@@ -229,9 +185,6 @@ custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 11
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "随机"
 
 [node name="ErrorLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
@@ -247,13 +200,11 @@ theme_override_constants/separation = 10
 alignment = 1
 
 [node name="CreateBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
+theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(96, 26)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "创建并进入"
 
 [node name="CancelBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
@@ -261,9 +212,6 @@ custom_minimum_size = Vector2(76, 26)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "取消"
 
 [node name="LoadSaveOverlay" type="Control" parent="."]
@@ -296,7 +244,7 @@ grow_vertical = 2
 [node name="Card" type="PanelContainer" parent="LoadSaveOverlay/Center"]
 custom_minimum_size = Vector2(436, 260)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+theme_type_variation = &"DialogCard"
 
 [node name="Content" type="VBoxContainer" parent="LoadSaveOverlay/Center/Card"]
 layout_mode = 2
@@ -324,9 +272,6 @@ custom_minimum_size = Vector2(56, 24)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 11
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "返回"
 
 [node name="StatusLabel" type="Label" parent="LoadSaveOverlay/Center/Card/Content"]
@@ -376,7 +321,7 @@ grow_vertical = 2
 [node name="Card" type="PanelContainer" parent="DeleteConfirmOverlay/Center"]
 custom_minimum_size = Vector2(288, 0)
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_card")
+theme_type_variation = &"DangerDialogCard"
 
 [node name="Content" type="VBoxContainer" parent="DeleteConfirmOverlay/Center/Card"]
 layout_mode = 2
@@ -401,13 +346,11 @@ theme_override_constants/separation = 10
 alignment = 1
 
 [node name="ConfirmBtn" type="Button" parent="DeleteConfirmOverlay/Center/Card/Content/Actions"]
+theme_type_variation = &"DangerButton"
 custom_minimum_size = Vector2(88, 26)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.62, 0.56, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "确认删除"
 
 [node name="CancelBtn" type="Button" parent="DeleteConfirmOverlay/Center/Card/Content/Actions"]
@@ -415,7 +358,4 @@ custom_minimum_size = Vector2(74, 26)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn")
-theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 text = "取消"

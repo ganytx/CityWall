@@ -35,6 +35,8 @@ var _pending_delete_seed: int = 0
 
 
 func _ready() -> void:
+	# 标题徽记和菜单控件读取同一套主题。纹理按原像素尺寸显示。
+	$MainCenter/VBox/TitleBlock/TitleRow/BeaconMark.texture = get_theme_icon(&"beacon", &"CityWallSkin")
 	# 从游戏内退出或异常切换回主菜单时，防御性确保进程未暂停且恢复默认窗口关闭行为。
 	get_tree().paused = false
 	get_tree().set_auto_accept_quit(true)
@@ -180,18 +182,8 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 	var is_corrupt := bool(entry["corrupt"])
 
 	var row_panel := PanelContainer.new()
-	var row_style := StyleBoxFlat.new()
-	row_style.content_margin_left = 8.0
-	row_style.content_margin_right = 8.0
-	row_style.content_margin_top = 6.0
-	row_style.content_margin_bottom = 6.0
-	row_style.bg_color = Color(0.075, 0.112, 0.128, 0.94)
-	row_style.border_width_left = 1
-	row_style.border_width_top = 1
-	row_style.border_width_right = 1
-	row_style.border_width_bottom = 1
-	row_style.border_color = Color(0.32, 0.78, 0.85, 0.85) if is_last else Color(0.45, 0.42, 0.34, 0.85)
-	row_panel.add_theme_stylebox_override("panel", row_style)
+	# 上次游玩的存档用青色描边，并保留文字标签便于辨认。
+	row_panel.theme_type_variation = &"RecentSaveRow" if is_last else &"SaveRow"
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
@@ -234,7 +226,6 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 	enter_btn.text = "进入"
 	enter_btn.custom_minimum_size = Vector2(46, 26)
 	enter_btn.add_theme_font_size_override("font_size", 11)
-	_apply_button_style(enter_btn, Color(0.95, 0.92, 0.79, 1.0))
 	enter_btn.disabled = is_corrupt
 	enter_btn.pressed.connect(func() -> void: _on_enter_world(target_seed))
 	hbox.add_child(enter_btn)
@@ -243,33 +234,11 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 	del_btn.text = "删除"
 	del_btn.custom_minimum_size = Vector2(44, 26)
 	del_btn.add_theme_font_size_override("font_size", 11)
-	_apply_button_style(del_btn, Color(0.96, 0.62, 0.56, 1.0))
+	del_btn.theme_type_variation = &"DangerButton"
 	del_btn.pressed.connect(func() -> void: _on_request_delete_world(target_seed, world_title))
 	hbox.add_child(del_btn)
 
 	return row_panel
-
-
-func _apply_button_style(btn: Button, font_col: Color) -> void:
-	btn.add_theme_color_override("font_color", font_col)
-	var normal := StyleBoxFlat.new()
-	normal.content_margin_left = 8.0
-	normal.content_margin_right = 8.0
-	normal.content_margin_top = 3.0
-	normal.content_margin_bottom = 3.0
-	normal.bg_color = Color(0.095, 0.136, 0.150, 0.94)
-	normal.border_width_left = 1
-	normal.border_width_top = 1
-	normal.border_width_right = 1
-	normal.border_width_bottom = 1
-	normal.border_color = Color(0.62, 0.54, 0.38, 1.0)
-	normal.anti_aliasing = false
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.152, 0.208, 0.220, 0.98)
-	hover.border_color = Color(0.92, 0.71, 0.36, 1.0)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", hover)
 
 
 func _on_enter_world(target_seed: int) -> void:

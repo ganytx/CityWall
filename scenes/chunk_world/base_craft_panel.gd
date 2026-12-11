@@ -58,14 +58,6 @@ const STONE_FLOOR = preload("res://assets/items/stone_floor.tres")
 @export_range(1, 99, 1) var wood_floor_cost: int = 1
 @export_range(1, 99, 1) var stone_floor_cost: int = 1
 
-@export_group("Styles")
-@export var row_normal_style: StyleBox
-@export var row_hover_style: StyleBox
-@export var row_selected_style: StyleBox
-@export var craft_ready_style: StyleBox
-@export var craft_ready_hover_style: StyleBox
-@export var craft_dim_style: StyleBox
-
 class Ingredient:
 	var item: ItemDefinition
 	var amount: int
@@ -159,6 +151,15 @@ class SlotWidget:
 @onready var _stats_summary: Label = $Card/Content/StatsPage/StatsTop/StatsSummary
 @onready var _stats_list: VBoxContainer = $Card/Content/StatsPage/StatsPanel/StatsScroll/StatsList
 @onready var _stats_empty: Label = $Card/Content/StatsPage/StatsEmpty
+
+## 页签、动态分类卡和配方按钮共用项目主题。选中与具备材料的状态各取对应的纹理。
+@onready var _row_normal_style := get_theme_stylebox(&"workshop_row", &"CityWallSkin")
+@onready var _row_hover_style := get_theme_stylebox(&"workshop_hover", &"CityWallSkin")
+@onready var _row_pressed_style := get_theme_stylebox(&"workshop_pressed", &"CityWallSkin")
+@onready var _row_selected_style := get_theme_stylebox(&"workshop_selected", &"CityWallSkin")
+@onready var _craft_ready_style := get_theme_stylebox(&"craft_ready", &"CityWallSkin")
+@onready var _craft_ready_hover_style := get_theme_stylebox(&"craft_hover", &"CityWallSkin")
+@onready var _craft_dim_style := get_theme_stylebox(&"craft_disabled", &"CityWallSkin")
 
 var _inventory: Inventory
 var _base_inventory: Inventory
@@ -380,7 +381,7 @@ func _build_category_cards() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(_enter_category.bind(spec.id))
-		_apply_button_styles(button, row_normal_style, row_hover_style)
+		_apply_button_styles(button, _row_normal_style, _row_hover_style)
 		_category_grid.add_child(button)
 
 		var margin := MarginContainer.new()
@@ -400,8 +401,7 @@ func _build_category_cards() -> void:
 		var icon_box := PanelContainer.new()
 		icon_box.custom_minimum_size = Vector2(34, 34)
 		icon_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if craft_dim_style != null:
-			icon_box.add_theme_stylebox_override("panel", craft_dim_style)
+		icon_box.theme_type_variation = &"ItemPedestal"
 		row.add_child(icon_box)
 
 		var icon := TextureRect.new()
@@ -525,7 +525,7 @@ func _build_slot_grid(grid: GridContainer, count: int, out_widgets: Array[SlotWi
 		button.custom_minimum_size = Vector2(32, 26)
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(on_click.bind(i))
-		_apply_button_styles(button, row_normal_style, row_hover_style)
+		_apply_button_styles(button, get_theme_stylebox(&"panel", &"InventorySlot"), _row_hover_style)
 		grid.add_child(button)
 
 		var margin := MarginContainer.new()
@@ -588,11 +588,11 @@ func _refresh_all() -> void:
 	var used := _base_inventory.used_slot_count() if _base_inventory != null else 0
 	var total := _base_inventory.slots.size() if _base_inventory != null else 30
 	_tab_storage.text = "基地仓库 (%d/%d)" % [used, total]
-	_apply_button_styles(_tab_craft, row_selected_style if _active_tab == 0 else row_normal_style, row_hover_style)
-	_apply_button_styles(_tab_storage, row_selected_style if _active_tab == 1 else row_normal_style, row_hover_style)
-	_apply_button_styles(_tab_stats, row_selected_style if _active_tab == 2 else row_normal_style, row_hover_style)
-	_apply_button_styles(_back_btn, row_normal_style, row_hover_style)
-	_apply_button_styles(_deposit_all, craft_ready_style, craft_ready_hover_style)
+	_apply_button_styles(_tab_craft, _row_selected_style if _active_tab == 0 else _row_normal_style, _row_hover_style)
+	_apply_button_styles(_tab_storage, _row_selected_style if _active_tab == 1 else _row_normal_style, _row_hover_style)
+	_apply_button_styles(_tab_stats, _row_selected_style if _active_tab == 2 else _row_normal_style, _row_hover_style)
+	_apply_button_styles(_back_btn, _row_normal_style, _row_hover_style)
+	_apply_button_styles(_deposit_all, _craft_ready_style, _craft_ready_hover_style)
 	_category_page.visible = _craft_subpage == 0
 	_detail_page.visible = _craft_subpage == 1
 	_refresh_category_cards()
@@ -623,7 +623,7 @@ func _refresh_category_cards() -> void:
 		var is_cur := cw.spec.id == _active_category
 		if is_cur:
 			_category_title.text = cw.spec.title
-		_apply_button_styles(cw.quick_button, row_selected_style if is_cur else row_normal_style, row_hover_style)
+		_apply_button_styles(cw.quick_button, _row_selected_style if is_cur else _row_normal_style, _row_hover_style)
 		cw.quick_button.add_theme_color_override("font_color",
 			Color(0.98, 0.91, 0.72) if is_cur else Color(0.75, 0.80, 0.78))
 
@@ -657,9 +657,9 @@ func _refresh_row_styles() -> void:
 		var button := _row_buttons[i]
 		var selected := recipe == _selected_recipe
 		if selected:
-			_apply_button_styles(button, row_selected_style, row_selected_style)
+			_apply_button_styles(button, _row_selected_style, _row_selected_style)
 		else:
-			_apply_button_styles(button, row_normal_style, row_hover_style)
+			_apply_button_styles(button, _row_normal_style, _row_hover_style)
 		var craftable := _has_materials(recipe)
 		var total_need := recipe.total_ingredient_count()
 		var badge := _row_badges[i]
@@ -718,10 +718,10 @@ func _refresh_selected_view() -> void:
 
 	var ready_to_craft := _has_materials(active)
 	if ready_to_craft:
-		_apply_button_styles(_craft, craft_ready_style, craft_ready_hover_style)
+		_apply_button_styles(_craft, _craft_ready_style, _craft_ready_hover_style)
 		_craft.add_theme_color_override("font_color", Color(0.99, 0.95, 0.84))
 	else:
-		_apply_button_styles(_craft, craft_dim_style, craft_dim_style)
+		_apply_button_styles(_craft, _craft_dim_style, _craft_dim_style)
 		_craft.add_theme_color_override("font_color", Color(0.62, 0.66, 0.66))
 
 
@@ -912,12 +912,11 @@ func _has_materials(recipe: Recipe) -> bool:
 
 
 func _apply_button_styles(button: Button, normal_style: StyleBox, hover_style: StyleBox) -> void:
-	if normal_style != null:
-		button.add_theme_stylebox_override("normal", normal_style)
-		button.add_theme_stylebox_override("focus", normal_style)
-	if hover_style != null:
-		button.add_theme_stylebox_override("hover", hover_style)
-		button.add_theme_stylebox_override("pressed", hover_style)
+	# 已选页签在悬停时继续显示亮角。键盘焦点由全局主题叠画在按钮背景上方。
+	button.add_theme_stylebox_override(&"normal", normal_style)
+	button.add_theme_stylebox_override(&"hover", normal_style if normal_style == _row_selected_style else hover_style)
+	button.add_theme_stylebox_override(&"pressed", _row_pressed_style)
+	button.add_theme_stylebox_override(&"hover_pressed", _row_pressed_style)
 
 
 func _craft_pressed() -> void:

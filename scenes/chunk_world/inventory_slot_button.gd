@@ -17,6 +17,9 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		return null
 
 	var preview := PanelContainer.new()
+	# 拖拽预览随鼠标浮动，复用快捷栏选中框并保持像素纹理清晰。
+	preview.theme_type_variation = &"SelectedInventorySlot"
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview.custom_minimum_size = Vector2(28, 28)
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
