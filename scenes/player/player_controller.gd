@@ -70,7 +70,8 @@ func _physics_process(_delta: float) -> void:
 	var input_direction := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
 	velocity = input_direction * move_speed * Vector2(1.0, _ground_y_scale)
 	move_and_slide()
-	_moving = not input_direction.is_zero_approx() and not get_real_velocity().is_zero_approx()
+	# 仅当存在方向输入且实际发生有效位移时才判定为移动（顶墙原地卡住不算跑动）。
+	_moving = not input_direction.is_zero_approx() and get_real_velocity().length_squared() > 4.0
 
 	# 动作期间维持瞄准时的方向，脚底仍照常移动。动作收尾或取消后恢复走路／待机。
 	if not _using:
@@ -132,7 +133,7 @@ func _on_sprite_animation_finished() -> void:
 
 
 func is_moving() -> bool:
-	return _moving or not velocity.is_zero_approx()
+	return _moving and is_physics_processing()
 
 
 func cancel_use() -> void:

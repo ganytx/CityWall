@@ -32,9 +32,15 @@ const DEFAULT_GRASS_DENSITY: float = 0.62
 
 var _save := ChunkSave.new()
 var _pending_delete_seed: int = 0
+var _entering_world: bool = false
 
 
 func _ready() -> void:
+	# 展示世界以 1152×648 原生 1:1 渲染至离屏视口，再平滑铺满主菜单背景以消除像素缩放闪烁。
+	var backdrop_view := $WorldBackdropView as TextureRect
+	var world_viewport := $WorldViewport as SubViewport
+	if backdrop_view != null and world_viewport != null:
+		backdrop_view.texture = world_viewport.get_texture()
 	# 标题徽记和菜单控件读取同一套主题。纹理按原像素尺寸显示。
 	$MainCenter/VBox/TitleBlock/TitleRow/BeaconMark.texture = get_theme_icon(&"beacon", &"CityWallSkin")
 	# 从游戏内退出或异常切换回主菜单时，防御性确保进程未暂停且恢复默认窗口关闭行为。
@@ -57,9 +63,12 @@ func _ready() -> void:
 
 	_refresh_footer_summary()
 	new_world_btn.grab_focus()
+	MusicManager.enter_menu()
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _entering_world:
+		return
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	if event.physical_keycode != KEY_ESCAPE:
@@ -86,6 +95,9 @@ func _refresh_footer_summary() -> void:
 
 
 func _on_open_new_world() -> void:
+	if _entering_world:
+		return
+	MusicManager.set_menu_dialog_open(true)
 	load_save_overlay.hide()
 	delete_confirm_overlay.hide()
 	new_name_edit.text = ""
@@ -99,6 +111,8 @@ func _on_open_new_world() -> void:
 func _close_new_world_dialog() -> void:
 	new_world_overlay.hide()
 	new_world_btn.grab_focus()
+	if not _entering_world:
+		MusicManager.set_menu_dialog_open(false)
 
 
 func _on_random_seed_pressed() -> void:
@@ -112,6 +126,8 @@ func _show_new_world_error(message: String) -> void:
 
 
 func _on_create_world_confirmed() -> void:
+	if _entering_world:
+		return
 	var raw_seed := new_seed_edit.text.strip_edges()
 	var chosen_seed := 0
 	if raw_seed.is_empty():
@@ -136,10 +152,13 @@ func _on_create_world_confirmed() -> void:
 	if _save.save_default_seed(chosen_seed) != OK:
 		_show_new_world_error(_save.last_error)
 		return
-	get_tree().change_scene_to_file(CHUNK_WORLD_SCENE_PATH)
+	_transition_to_world(new_error_label)
 
 
 func _on_open_load_saves() -> void:
+	if _entering_world:
+		return
+	MusicManager.set_menu_dialog_open(true)
 	new_world_overlay.hide()
 	delete_confirm_overlay.hide()
 	load_status_label.text = ""
@@ -153,6 +172,8 @@ func _close_load_save_dialog() -> void:
 	load_save_overlay.hide()
 	_refresh_footer_summary()
 	load_save_btn.grab_focus()
+	if not _entering_world:
+		MusicManager.set_menu_dialog_open(false)
 
 
 func _rebuild_save_list() -> void:
@@ -167,7 +188,7 @@ func _rebuild_save_list() -> void:
 		empty_lbl.text = "\n暂无可加载的世界存档。\n请返回主菜单选择「新世界」创建。"
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_lbl.add_theme_font_size_override("font_size", 11)
-		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.76, 0.75, 1.0))
+		empty_lbl.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
 		save_list.add_child(empty_lbl)
 		return
 
@@ -199,16 +220,17 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 	var badge := "  [上次游玩]" if is_last else ""
 	if is_corrupt:
 		title_line.text = "%s%s  (元数据异常)" % [world_title, badge]
-		title_line.add_theme_color_override("font_color", Color(0.95, 0.56, 0.48, 1.0))
+		title_line.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin"))
 	else:
 		title_line.text = "%s%s" % [world_title, badge]
-		title_line.add_theme_color_override("font_color", Color(0.98, 0.91, 0.73, 1.0))
+		title_line.add_theme_color_override("font_color", get_theme_color(&"title", &"CityWallSkin"))
 	title_line.clip_text = true
 	info_box.add_child(title_line)
 
+	# 存档条目按需创建。摘要、正常标题和异常提示分别从 CityWallSkin 取色。
 	var meta_line := Label.new()
 	meta_line.add_theme_font_size_override("font_size", 9)
-	meta_line.add_theme_color_override("font_color", Color(0.68, 0.80, 0.80, 1.0))
+	meta_line.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
 	var clock_text := _format_clock(float(entry["time_hours"]))
 	var date_text := _format_unix_local(int(entry["updated_unix"]))
 	meta_line.text = "种子 %d · 第 %d 天 %s · 探索 %d 块 · 分基地 %d · %s" % [
@@ -242,14 +264,53 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 
 
 func _on_enter_world(target_seed: int) -> void:
+	if _entering_world:
+		return
 	if _save.save_default_seed(target_seed) != OK:
 		load_status_label.text = _save.last_error
 		load_status_label.show()
 		return
-	get_tree().change_scene_to_file(CHUNK_WORLD_SCENE_PATH)
+	_transition_to_world(load_status_label)
+
+
+func _transition_to_world(error_label: Label) -> void:
+	if _entering_world:
+		return
+	_entering_world = true
+	_set_menu_interaction_disabled(true)
+	await MusicManager.fade_out_for_transition_and_wait()
+	var err: Error = get_tree().change_scene_to_file(CHUNK_WORLD_SCENE_PATH)
+	if err != OK:
+		_entering_world = false
+		_set_menu_interaction_disabled(false)
+		MusicManager.enter_menu()
+		# 切场失败会留在原弹窗，重新启动 OP 时仍须维持轻声。
+		MusicManager.set_menu_dialog_open(new_world_overlay.visible or load_save_overlay.visible)
+		if error_label != null:
+			error_label.text = "无法进入世界（%s）" % error_string(err)
+			error_label.show()
+
+
+func _set_menu_interaction_disabled(disabled: bool) -> void:
+	new_world_btn.disabled = disabled
+	load_save_btn.disabled = disabled
+	exit_btn.disabled = disabled
+	new_create_btn.disabled = disabled
+	new_cancel_btn.disabled = disabled
+	random_seed_btn.disabled = disabled
+	load_back_btn.disabled = disabled
+	delete_confirm_btn.disabled = disabled
+	delete_cancel_btn.disabled = disabled
+	for child in save_list.get_children():
+		for btn in child.find_children("*", "Button", true, false):
+			var row_btn := btn as Button
+			if row_btn != null:
+				row_btn.disabled = disabled
 
 
 func _on_request_delete_world(target_seed: int, world_title: String) -> void:
+	if _entering_world:
+		return
 	_pending_delete_seed = target_seed
 	delete_message_label.text = "将永久删除存档「%s」（种子 %d）及全部已建区块与设施数据，无法恢复。\n确定要删除吗？" % [world_title, target_seed]
 	delete_confirm_overlay.show()
@@ -264,6 +325,8 @@ func _close_delete_confirm() -> void:
 
 
 func _on_delete_confirmed() -> void:
+	if _entering_world:
+		return
 	var target_seed := _pending_delete_seed
 	_pending_delete_seed = 0
 	delete_confirm_overlay.hide()
@@ -279,6 +342,8 @@ func _on_delete_confirmed() -> void:
 
 
 func _on_exit_pressed() -> void:
+	if _entering_world:
+		return
 	get_tree().quit()
 
 

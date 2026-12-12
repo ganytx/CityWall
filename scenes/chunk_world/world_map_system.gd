@@ -11,6 +11,7 @@ const MASK_BYTES: int = 32
 
 var _generator: Generator
 var _cached_or_saved_chunk_fn: Callable
+var _cached_chunk_fn: Callable
 
 var _explored_masks: Dictionary[Vector2i, PackedByteArray] = {}
 var _chunk_textures: Dictionary[Vector2i, ImageTexture] = {}
@@ -20,8 +21,9 @@ var _dirty_set: Dictionary[Vector2i, bool] = {}
 var _save_dirty: bool = false
 
 
-func configure(generator: Generator, cached_or_saved_chunk_fn: Callable) -> void:
+func configure(generator: Generator, cached_or_saved_chunk_fn: Callable, cached_chunk_fn: Callable) -> void:
 	_generator = generator
+	_cached_chunk_fn = cached_chunk_fn
 	_cached_or_saved_chunk_fn = cached_or_saved_chunk_fn
 
 
@@ -81,14 +83,14 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 		info["color"] = _color_for_structure(decoded.y)
 		return info
 
-	var deposit_kind: int = _generator.deposit_at(cell) if _generator != null else Generator.DepositKind.NONE
+	var deposit_kind: int = _generator.deposit_at(cell, data) if _generator != null else Generator.DepositKind.NONE
 	if deposit_kind != Generator.DepositKind.NONE and not _is_solid_nature_present(local, data, chunk_area):
 		if deposit_kind == Generator.DepositKind.BLUE_CRYSTAL:
 			return {
 				"cell": cell,
 				"category": "矿脉",
 				"name": "蓝水晶矿脉",
-				"hint": "可放置发电机持续提供电力",
+				"hint": "可建发电机，镐击一次将永久移除矿点",
 				"priority": 80,
 				"color": Color(0.22, 0.90, 1.0, 1.0),
 			}
@@ -254,6 +256,7 @@ func get_chunk_texture(coord: Vector2i) -> ImageTexture:
 func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 	if not area.has_area():
 		return
+	@warning_ignore("integer_division")
 	var bevel := clampi(corner_bevel, 0, mini(area.size.x, area.size.y) / 2)
 	var min_chunk := Generator.cell_to_chunk(area.position)
 	var max_chunk := Generator.cell_to_chunk(area.end - Vector2i.ONE)
@@ -299,8 +302,9 @@ func reveal_cell_rect(area: Rect2i, corner_bevel: int = 0) -> void:
 		return
 	_save_dirty = true
 	var baked_any := false
+	# 探索随走路频繁触发。未到达的数据交给后台，避免玩家跨格时在此再次同步打开文件。
 	for coord in changed_chunks:
-		var data: Generator.Chunk = _cached_or_saved_chunk_fn.call(coord) if _cached_or_saved_chunk_fn.is_valid() else null
+		var data: Generator.Chunk = _cached_chunk_fn.call(coord)
 		if data != null:
 			if _chunk_images.has(coord) and _chunk_textures.has(coord) and not _dirty_set.has(coord):
 				_bake_chunk_cells(coord, data, newly_revealed[coord])
@@ -328,25 +332,21 @@ func mark_chunk_dirty(coord: Vector2i) -> void:
 		_enqueue_dirty(coord)
 
 
-## 每帧分批为读档恢复的历史已探索区块烘焙缩略纹理，避免开局一次性读取全部区块卡顿。
-func process_bake_budget(max_chunks_per_frame: int = 8) -> void:
-	if _dirty_queue.is_empty() or _generator == null or not _cached_or_saved_chunk_fn.is_valid():
+## 历史地图与视野共用后台读盘。队首在收到有效数据后才移除，避免同步补算整批区块。
+func has_pending_bake() -> bool:
+	return not _dirty_queue.is_empty()
+
+
+func next_bake_coord() -> Vector2i:
+	return _dirty_queue[0]
+
+
+func finish_bake(coord: Vector2i, data: Generator.Chunk) -> void:
+	if not _dirty_set.erase(coord):
 		return
-	var processed := 0
-	var baked_any := false
-	while processed < max_chunks_per_frame and not _dirty_queue.is_empty():
-		var coord: Vector2i = _dirty_queue.pop_front()
-		_dirty_set.erase(coord)
-		if not _explored_masks.has(coord):
-			continue
-		var data: Generator.Chunk = _cached_or_saved_chunk_fn.call(coord)
-		if data == null:
-			data = _generator.generate_chunk(coord)
-		if data != null:
-			_bake_chunk(coord, data)
-			baked_any = true
-		processed += 1
-	if baked_any:
+	_dirty_queue.erase(coord)
+	if data != null and _explored_masks.has(coord):
+		_bake_chunk(coord, data)
 		map_updated.emit()
 
 
@@ -452,12 +452,13 @@ func _sample_cell_color(cell: Vector2i, local: Vector2i, data: Generator.Chunk, 
 	if decoded.y != BuildSystem.StructureId.NONE:
 		return _color_for_structure(decoded.y)
 
-	var deposit_kind := _generator.deposit_at(cell) if _generator != null else Generator.DepositKind.NONE
+	var deposit_kind := _generator.deposit_at(cell, data) if _generator != null else Generator.DepositKind.NONE
 	if deposit_kind != Generator.DepositKind.NONE and not _is_solid_nature_present(local, data, chunk_area):
 		return Color(0.22, 0.90, 1.0, 1.0) if deposit_kind == Generator.DepositKind.BLUE_CRYSTAL else Color(0.86, 0.48, 0.24, 1.0)
 
 	var occupant := data.natural_at(local)
-	var cell_biome: int = _generator.biome_id_at(cell) if _generator != null else Generator.BiomeId.FOREST
+	var bw := _generator.cell_weights_at(cell, data) if _generator != null else Color.WHITE
+	var cell_biome := Generator.dominant_biome_from_weights(bw)
 	if occupant != null and not Generator.SPAWN_CLEAR.intersects(occupant.cells):
 		if not _is_nature_removed(occupant, data, chunk_area):
 			match occupant.kind:
@@ -477,7 +478,6 @@ func _sample_cell_color(cell: Vector2i, local: Vector2i, data: Generator.Chunk, 
 	var c_forest := Color(0.33, 0.26, 0.19, 1.0).lerp(Color(0.23, 0.38, 0.23, 1.0), moss)
 	if _generator == null:
 		return c_forest
-	var bw := _generator.biome_weights_at(cell)
 	var c_plains := Color(0.43, 0.48, 0.25, 1.0).lerp(Color(0.34, 0.45, 0.24, 1.0), moss)
 	var c_snow := Color(0.58, 0.65, 0.71, 1.0).lerp(Color(0.77, 0.83, 0.88, 1.0), moss)
 	var c_desert := Color(0.59, 0.45, 0.29, 1.0).lerp(Color(0.72, 0.58, 0.36, 1.0), moss)
@@ -513,13 +513,13 @@ func _is_solid_nature_present(local: Vector2i, data: Generator.Chunk, chunk_area
 
 func _is_nature_removed(occupant: Layout.Placement, data: Generator.Chunk, chunk_area: Rect2i) -> bool:
 	var root := occupant.cells.position
-	var owner := data
+	var owner_chunk := data
 	if not chunk_area.has_point(root) and _cached_or_saved_chunk_fn.is_valid():
-		owner = _cached_or_saved_chunk_fn.call(Generator.cell_to_chunk(root))
-	if owner == null:
+		owner_chunk = _cached_or_saved_chunk_fn.call(Generator.cell_to_chunk(root))
+	if owner_chunk == null:
 		return false
-	var r_local := root - owner.origin
-	return owner.removed_nature.has(r_local.y * Generator.SIDE + r_local.x)
+	var r_local := root - owner_chunk.origin
+	return owner_chunk.removed_nature.has(r_local.y * Generator.SIDE + r_local.x)
 
 
 static func _color_for_structure(sid: int) -> Color:

@@ -70,8 +70,9 @@ func _add_slot(index: int) -> void:
 	count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	count_label.add_theme_font_size_override("font_size", 10)
-	count_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.79))
-	count_label.add_theme_color_override("font_outline_color", Color(0.07, 0.085, 0.1))
+	# 数字压在图标上，固定用浅字配深描边，不跟随下方木框的选中状态。
+	count_label.add_theme_color_override("font_color", get_theme_color(&"title", &"CityWallSkin"))
+	count_label.add_theme_color_override("font_outline_color", get_theme_color(&"ink", &"CityWallSkin"))
 	count_label.add_theme_constant_override("outline_size", 3)
 	slot.add_child(count_label)
 	_counts.append(count_label)
@@ -155,6 +156,6 @@ func select_slot(index: int) -> bool:
 
 
 func _refresh_selection() -> void:
-	# 两种主题槽位共用 3 px 内容边距，切换时图标和数量的位置保持一致。
+	# 两种主题槽位共用 3 px 内容边距，切换时图标和数量的位置保持一致；物品栏维持原有配色。
 	for i in range(_panels.size()):
-		_panels[i].theme_type_variation = &"SelectedInventorySlot" if i == selected_index else &"InventorySlot"
+		_panels[i].theme_type_variation = &"SelectedHotbarSlot" if i == selected_index else &"HotbarSlot"

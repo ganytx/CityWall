@@ -1,76 +1,88 @@
-[gd_resource type="Theme" load_steps=55 format=3]
+[gd_resource type="Theme" load_steps=59 format=3]
 
-; 《城墙》全局界面。图集的固定角块存放石板切角与青铜铆点，内容边距独立于绘制尺寸。
+; 《城墙》木框主题。timber.png 按 38×34 排格，每侧留 1 px 隔离。顶梁按整段平铺，五个原有图标继续使用 pixel_atlas.png。
 
 [ext_resource type="Texture2D" path="res://assets/ui/pixel_atlas.png" id="1_atlas"]
+[ext_resource type="Texture2D" path="res://assets/ui/timber.png" id="2_timber"]
 
 [sub_resource type="StyleBoxTexture" id="Dialog"]
 content_margin_left = 18.0
 content_margin_top = 14.0
 content_margin_right = 18.0
 content_margin_bottom = 14.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 1, 36, 32)
 texture_margin_left = 6.0
-texture_margin_top = 6.0
+texture_margin_top = 10.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+axis_stretch_horizontal = 2
+expand_margin_top = 5.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="DangerDialog"]
 content_margin_left = 18.0
 content_margin_top = 14.0
 content_margin_right = 18.0
 content_margin_bottom = 14.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 1, 36, 32)
 texture_margin_left = 6.0
-texture_margin_top = 6.0
+texture_margin_top = 10.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+axis_stretch_horizontal = 2
+expand_margin_top = 5.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Workshop"]
 content_margin_left = 12.0
 content_margin_top = 10.0
 content_margin_right = 12.0
 content_margin_bottom = 12.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 1, 36, 32)
 texture_margin_left = 6.0
-texture_margin_top = 6.0
+texture_margin_top = 10.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+axis_stretch_horizontal = 2
+expand_margin_top = 5.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Inset"]
 content_margin_left = 8.0
 content_margin_top = 8.0
 content_margin_right = 8.0
 content_margin_bottom = 8.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 1, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="Pedestal"]
 content_margin_left = 4.0
 content_margin_top = 4.0
 content_margin_right = 4.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="Map"]
 content_margin_left = 3.0
 content_margin_top = 3.0
 content_margin_right = 3.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(81, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 1, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
@@ -81,116 +93,153 @@ content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 2.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 1, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="WorldTip"]
 content_margin_left = 2.0
 content_margin_top = 2.0
 content_margin_right = 2.0
 content_margin_bottom = 2.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.88)
 
 [sub_resource type="StyleBoxTexture" id="Tooltip"]
 content_margin_left = 7.0
 content_margin_top = 5.0
 content_margin_right = 7.0
 content_margin_bottom = 5.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.88)
 
 [sub_resource type="StyleBoxTexture" id="Readout"]
 content_margin_left = 7.0
 content_margin_top = 4.0
 content_margin_right = 7.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 1, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Tray"]
 content_margin_left = 5.0
 content_margin_top = 5.0
 content_margin_right = 5.0
 content_margin_bottom = 5.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 1, 36, 32)
+texture_margin_left = 6.0
+texture_margin_top = 10.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 2
+expand_margin_top = 3.0
+modulate_color = Color(1, 1, 1, 0.78)
+
+[sub_resource type="StyleBoxTexture" id="HotbarSlot"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 35, 36, 32)
+texture_margin_left = 4.0
+texture_margin_top = 4.0
+texture_margin_right = 4.0
+texture_margin_bottom = 4.0
+modulate_color = Color(1, 1, 1, 0.74)
+
+[sub_resource type="StyleBoxTexture" id="SelectedHotbarSlot"]
+content_margin_left = 3.0
+content_margin_top = 3.0
+content_margin_right = 3.0
+content_margin_bottom = 3.0
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Slot"]
 content_margin_left = 3.0
 content_margin_top = 3.0
 content_margin_right = 3.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 35, 36, 32)
 texture_margin_left = 4.0
 texture_margin_top = 4.0
 texture_margin_right = 4.0
 texture_margin_bottom = 4.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="SelectedSlot"]
 content_margin_left = 3.0
 content_margin_top = 3.0
 content_margin_right = 3.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Save"]
 content_margin_left = 8.0
 content_margin_top = 6.0
 content_margin_right = 8.0
 content_margin_bottom = 6.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="RecentSave"]
 content_margin_left = 8.0
 content_margin_top = 6.0
 content_margin_right = 8.0
 content_margin_bottom = 6.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(81, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="MapChip"]
 content_margin_left = 0.0
 content_margin_top = 0.0
 content_margin_right = 0.0
 content_margin_bottom = 0.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 1, 36, 32)
 texture_margin_left = 4.0
 texture_margin_top = 4.0
 texture_margin_right = 4.0
@@ -201,380 +250,411 @@ content_margin_left = 0.0
 content_margin_top = 0.0
 content_margin_right = 0.0
 content_margin_bottom = 0.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="TrashActive"]
 content_margin_left = 0.0
 content_margin_top = 0.0
 content_margin_right = 0.0
 content_margin_bottom = 0.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Night"]
 content_margin_left = 10.0
 content_margin_top = 4.0
 content_margin_right = 10.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 81, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Alert1"]
 content_margin_left = 10.0
 content_margin_top = 4.0
 content_margin_right = 10.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 81, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Alert2"]
 content_margin_left = 10.0
 content_margin_top = 4.0
 content_margin_right = 10.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 81, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Alert3"]
 content_margin_left = 10.0
 content_margin_top = 4.0
 content_margin_right = 10.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(81, 81, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.82)
 
 [sub_resource type="StyleBoxTexture" id="Normal"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="Hover"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Pressed"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Primary"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="PrimaryHover"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="PrimaryPressed"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(81, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Disabled"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 137, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="Danger"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="DangerHover"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="DangerPressed"]
 content_margin_left = 8.0
 content_margin_top = 3.0
 content_margin_right = 8.0
 content_margin_bottom = 3.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Close"]
 content_margin_left = 4.0
 content_margin_top = 2.0
 content_margin_right = 4.0
 content_margin_bottom = 2.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="CloseHover"]
 content_margin_left = 4.0
 content_margin_top = 2.0
 content_margin_right = 4.0
 content_margin_bottom = 2.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="ClosePressed"]
 content_margin_left = 4.0
 content_margin_top = 2.0
 content_margin_right = 4.0
 content_margin_bottom = 2.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 69, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Row"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 1, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="RowHover"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="RowPressed"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(21, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="RowSelected"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 21, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 35, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Craft"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(41, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="CraftHover"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 103, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="CraftDim"]
 content_margin_left = 1.0
 content_margin_top = 1.0
 content_margin_right = 1.0
 content_margin_bottom = 1.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 137, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="Input"]
 content_margin_left = 6.0
 content_margin_top = 4.0
 content_margin_right = 6.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(61, 61, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(39, 137, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="InputDisabled"]
 content_margin_left = 6.0
 content_margin_top = 4.0
 content_margin_right = 6.0
 content_margin_bottom = 4.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 41, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 137, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
 texture_margin_bottom = 6.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="Scrollbar"]
 content_margin_left = 3.5
 content_margin_top = 3.5
 content_margin_right = 3.5
 content_margin_bottom = 3.5
-texture = ExtResource("1_atlas")
-region_rect = Rect2(81, 61, 8, 8)
+texture = ExtResource("2_timber")
+region_rect = Rect2(77, 137, 8, 8)
 texture_margin_left = 3.0
 texture_margin_top = 3.0
 texture_margin_right = 3.0
 texture_margin_bottom = 3.0
+modulate_color = Color(1, 1, 1, 0.74)
 
 [sub_resource type="StyleBoxTexture" id="Thumb"]
 content_margin_left = 3.5
 content_margin_top = 3.5
 content_margin_right = 3.5
 content_margin_bottom = 3.5
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 61, 8, 8)
+texture = ExtResource("2_timber")
+region_rect = Rect2(115, 137, 8, 8)
 texture_margin_left = 3.0
 texture_margin_top = 3.0
 texture_margin_right = 3.0
 texture_margin_bottom = 3.0
+modulate_color = Color(1, 1, 1, 0.86)
 
 [sub_resource type="StyleBoxTexture" id="ThumbHot"]
 content_margin_left = 3.5
 content_margin_top = 3.5
 content_margin_right = 3.5
 content_margin_bottom = 3.5
-texture = ExtResource("1_atlas")
-region_rect = Rect2(1, 81, 8, 8)
+texture = ExtResource("2_timber")
+region_rect = Rect2(153, 137, 8, 8)
 texture_margin_left = 3.0
 texture_margin_top = 3.0
 texture_margin_right = 3.0
 texture_margin_bottom = 3.0
+modulate_color = Color(1, 1, 1, 0.94)
 
 [sub_resource type="StyleBoxTexture" id="Focus"]
 content_margin_left = 0.0
 content_margin_top = 0.0
 content_margin_right = 0.0
 content_margin_bottom = 0.0
-texture = ExtResource("1_atlas")
-region_rect = Rect2(101, 81, 18, 18)
+texture = ExtResource("2_timber")
+region_rect = Rect2(191, 137, 36, 32)
 texture_margin_left = 6.0
 texture_margin_top = 6.0
 texture_margin_right = 6.0
@@ -584,6 +664,21 @@ expand_margin_top = 1.0
 expand_margin_right = 1.0
 expand_margin_bottom = 1.0
 draw_center = false
+modulate_color = Color(1, 1, 1, 0.9)
+
+[sub_resource type="StyleBoxTexture" id="MapDialog"]
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+texture = ExtResource("2_timber")
+region_rect = Rect2(1, 1, 36, 32)
+texture_margin_left = 6.0
+texture_margin_top = 10.0
+texture_margin_right = 6.0
+texture_margin_bottom = 6.0
+axis_stretch_horizontal = 2
+expand_margin_top = 5.0
 
 [sub_resource type="AtlasTexture" id="Icon_beacon"]
 atlas = ExtResource("1_atlas")
@@ -611,7 +706,21 @@ region = Rect2(61, 101, 14, 12)
 filter_clip = true
 
 [resource]
-resource_name = "City Wall Pixel UI"
+resource_name = "City Wall Timber UI"
+; 自绘与动态控件读取同一组语义色，避免昼夜、库存或悬停刷新后恢复旧主题。
+CityWallSkin/colors/paper = Color(1, 0.9333, 0.8118, 1)
+CityWallSkin/colors/title = Color(1, 0.9608, 0.8745, 1)
+CityWallSkin/colors/muted = Color(0.8431, 0.749, 0.6314, 1)
+CityWallSkin/colors/dim = Color(0.7686, 0.6667, 0.549, 1)
+CityWallSkin/colors/accent = Color(1, 0.8314, 0.451, 1)
+CityWallSkin/colors/good = Color(0.6392, 0.9294, 0.5922, 1)
+CityWallSkin/colors/bad = Color(1, 0.6, 0.502, 1)
+CityWallSkin/colors/danger = Color(1, 0.8706, 0.7843, 1)
+CityWallSkin/colors/night = Color(0.7961, 0.8745, 1, 1)
+CityWallSkin/colors/water = Color(0.5804, 0.9333, 0.8902, 1)
+CityWallSkin/colors/ember = Color(1, 0.6902, 0.3922, 1)
+CityWallSkin/colors/ink = Color(0.1098, 0.0588, 0.0314, 1)
+CityWallSkin/colors/divider = Color(0.5373, 0.3333, 0.1804, 1)
 Button/styles/normal = SubResource("Normal")
 Button/styles/hover = SubResource("Hover")
 Button/styles/pressed = SubResource("Pressed")
@@ -639,15 +748,27 @@ CloseButton/styles/pressed = SubResource("ClosePressed")
 CloseButton/styles/hover_pressed = SubResource("ClosePressed")
 CloseButton/styles/disabled = SubResource("Disabled")
 CloseButton/styles/focus = SubResource("Focus")
-Button/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
-Button/colors/font_hover_color = Color(1.0, 0.96078, 0.86667, 1)
-Button/colors/font_pressed_color = Color(1.0, 0.92941, 0.76863, 1)
-Button/colors/font_hover_pressed_color = Color(1.0, 0.92941, 0.76863, 1)
-Button/colors/font_focus_color = Color(1.0, 0.96471, 0.85098, 1)
-Button/colors/font_disabled_color = Color(0.53725, 0.59216, 0.58824, 1)
-DangerButton/colors/font_color = Color(1.0, 0.80784, 0.7451, 1)
-Label/colors/font_color = Color(0.92549, 0.87451, 0.77255, 1)
-TooltipLabel/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
+Button/colors/font_color = Color(1, 0.9333, 0.8118, 1)
+Button/colors/font_hover_color = Color(1, 0.9608, 0.8745, 1)
+Button/colors/font_pressed_color = Color(1, 0.8314, 0.451, 1)
+Button/colors/font_hover_pressed_color = Color(1, 0.8314, 0.451, 1)
+Button/colors/font_focus_color = Color(1, 0.8314, 0.451, 1)
+Button/colors/font_disabled_color = Color(0.7686, 0.6667, 0.549, 1)
+DangerButton/colors/font_color = Color(1, 0.8706, 0.7843, 1)
+Label/colors/font_color = Color(1, 0.9333, 0.8118, 1)
+TimberTitle/base_type = &"Label"
+TimberTitle/colors/font_color = Color(1, 0.9608, 0.8745, 1)
+TimberMuted/base_type = &"Label"
+TimberMuted/colors/font_color = Color(0.8431, 0.749, 0.6314, 1)
+TimberAccent/base_type = &"Label"
+TimberAccent/colors/font_color = Color(1, 0.8314, 0.451, 1)
+TimberGood/base_type = &"Label"
+TimberGood/colors/font_color = Color(0.6392, 0.9294, 0.5922, 1)
+TimberBad/base_type = &"Label"
+TimberBad/colors/font_color = Color(1, 0.6, 0.502, 1)
+TimberWater/base_type = &"Label"
+TimberWater/colors/font_color = Color(0.5804, 0.9333, 0.8902, 1)
+TooltipLabel/colors/font_color = Color(1, 0.9333, 0.8118, 1)
 TooltipPanel/styles/panel = SubResource("Tooltip")
 HudReadout/base_type = &"Label"
 HudReadout/styles/normal = SubResource("Readout")
@@ -655,6 +776,8 @@ Panel/styles/panel = SubResource("Inset")
 PanelContainer/styles/panel = SubResource("Inset")
 DialogCard/base_type = &"PanelContainer"
 DialogCard/styles/panel = SubResource("Dialog")
+MapDialogCard/base_type = &"PanelContainer"
+MapDialogCard/styles/panel = SubResource("MapDialog")
 DangerDialogCard/base_type = &"PanelContainer"
 DangerDialogCard/styles/panel = SubResource("DangerDialog")
 WorkshopCard/base_type = &"PanelContainer"
@@ -671,6 +794,10 @@ WorldTooltip/base_type = &"PanelContainer"
 WorldTooltip/styles/panel = SubResource("WorldTip")
 HotbarFrame/base_type = &"PanelContainer"
 HotbarFrame/styles/panel = SubResource("Tray")
+HotbarSlot/base_type = &"PanelContainer"
+HotbarSlot/styles/panel = SubResource("HotbarSlot")
+SelectedHotbarSlot/base_type = &"PanelContainer"
+SelectedHotbarSlot/styles/panel = SubResource("SelectedHotbarSlot")
 InventorySlot/base_type = &"PanelContainer"
 InventorySlot/styles/panel = SubResource("Slot")
 SelectedInventorySlot/base_type = &"PanelContainer"
@@ -707,11 +834,11 @@ CityWallSkin/icons/trash = SubResource("Icon_trash")
 LineEdit/styles/normal = SubResource("Input")
 LineEdit/styles/read_only = SubResource("InputDisabled")
 LineEdit/styles/focus = SubResource("Focus")
-LineEdit/colors/font_color = Color(0.94902, 0.90588, 0.8, 1)
-LineEdit/colors/font_placeholder_color = Color(0.60784, 0.66667, 0.64314, 1)
-LineEdit/colors/caret_color = Color(0.96863, 0.87059, 0.63922, 1)
-LineEdit/colors/selection_color = Color(0.21569, 0.40784, 0.39216, 1)
-LineEdit/colors/font_selected_color = Color(1.0, 1.0, 1.0, 1)
+LineEdit/colors/font_color = Color(1, 0.9333, 0.8118, 1)
+LineEdit/colors/font_placeholder_color = Color(0.7686, 0.6667, 0.549, 1)
+LineEdit/colors/caret_color = Color(1, 0.8314, 0.451, 1)
+LineEdit/colors/selection_color = Color(0.6, 0.3529, 0.149, 1)
+LineEdit/colors/font_selected_color = Color(1, 0.9608, 0.8745, 1)
 VScrollBar/styles/scroll = SubResource("Scrollbar")
 VScrollBar/styles/scroll_focus = SubResource("Scrollbar")
 VScrollBar/styles/grabber = SubResource("Thumb")

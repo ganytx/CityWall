@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 
 GameFont="*res://assets/fonts/wenquanyi_bitmap_song/game_font.gd"
 InterfaceAudio="*res://scenes/audio/interface_audio.gd"
+MusicManager="*res://scenes/audio/music_manager.gd"
 
 [display]
 

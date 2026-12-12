@@ -16,6 +16,7 @@ const SID_BRICK_FACTORY: int = StructureCatalog.Id.BRICK_FACTORY
 const SID_MACHINE_GUN: int = StructureCatalog.Id.MACHINE_GUN
 
 const CELL_SIZE: float = float(Generator.CELL_SIZE)
+const WIRE_SEARCH_MARGIN := 3
 const PULSE_DURATION: float = 0.36
 const REPAIR_LINK_TTL: float = 1.4
 const LINE_SEGMENTS: int = 6
@@ -57,6 +58,8 @@ class SupplyPulse:
 	var is_repair: bool = false
 
 
+## ChunkWorld 传入缩放后的画布高度，单位为透视前的逻辑像素。
+var factory_height_px: float
 ## 工厂蓝线覆盖范围边长（单位：区块，默认 2×2 区块 = 32×32 格），由 ChunkWorld Inspector 同步。
 var factory_supply_chunks_side: int = 2
 var bullet_produce_interval: float = 2.0
@@ -134,6 +137,18 @@ func set_ground_wires_layer(ground_wires_node: Node2D, is_obstacle_fn: Callable)
 	_ground_wires_node = ground_wires_node
 	_is_obstacle_fn = is_obstacle_fn
 	invalidate_wire_paths()
+
+
+## 远处预载不会改变本地线路。只在新数据可能改变某座工厂的寻路结果时使缓存失效。
+## 跨界大树的根格可能在相邻区块，查询时额外覆盖一格。
+func on_chunk_available(origin: Vector2i) -> void:
+	if _wire_paths_dirty:
+		return
+	var area := Rect2i(origin, Vector2i.ONE * Generator.SIDE).grow(1)
+	for root: Vector2i in _factories:
+		if supply_rect_for_factory(root).grow(WIRE_SEARCH_MARGIN).intersects(area):
+			invalidate_wire_paths()
+			return
 
 
 func invalidate_wire_paths() -> void:
@@ -738,11 +753,16 @@ func _draw_projected_segment(
 	canvas.draw_polyline(points, color, maxf(0.8, width * mid_scale), true)
 
 
+## 两格深的厂房以南缘为底边。徽标相对画布顶部保留原来的偏移，图标本身不跟随厂房放大。
+func _factory_top_offset() -> float:
+	return CELL_SIZE * _projection.y_scale - factory_height_px
+
+
 func _draw_factory_pause_fx(canvas: Node2D, root: Vector2i) -> void:
 	var v_base := _ground_view_pos(root, Vector2(1.0, 1.0))
 	var s := _projection.drawn_scale_at(v_base.y)
 	var pulse := 0.72 + 0.28 * sin(_fx_time * 3.8)
-	var center := _project_offset_point(v_base, -26.0 - 1.5 * sin(_fx_time * 2.4))
+	var center := _project_offset_point(v_base, _factory_top_offset() + 8.0 - 1.5 * sin(_fx_time * 2.4))
 	var badge_size := Vector2(14.0, 14.0) * s
 	var badge_rect := Rect2(center - badge_size * 0.5, badge_size)
 	canvas.draw_rect(badge_rect, Color(0.14, 0.06, 0.06, 0.88))
@@ -764,7 +784,7 @@ func _draw_factory_power_icon(canvas: Node2D, root: Vector2i, compact: bool) -> 
 	var v_base := _ground_view_pos(root, Vector2(1.0, 1.0))
 	var s := _projection.drawn_scale_at(v_base.y)
 	var bob := sin(_fx_time * 3.2) * 1.4
-	var center := _project_offset_point(v_base, -32.0 + bob)
+	var center := _project_offset_point(v_base, _factory_top_offset() + 2.0 + bob)
 	var icon_scale := s
 	if compact:
 		center += Vector2(11.0 * s, -3.0 * s)
@@ -871,7 +891,7 @@ func _compute_brick_wall_anchors(factory_root: Vector2i) -> Array[Vector2i]:
 
 
 func _route_orthogonal_wires(factory_root: Vector2i, target_set: Dictionary[Vector2i, bool]) -> Dictionary[Vector2i, Array]:
-	var bounds := supply_rect_for_factory(factory_root).grow(3)
+	var bounds := supply_rect_for_factory(factory_root).grow(WIRE_SEARCH_MARGIN)
 	for t_cell: Vector2i in target_set:
 		bounds = bounds.expand(t_cell)
 	var result: Dictionary[Vector2i, Array] = _bfs_orthogonal_from_factory(factory_root, bounds, target_set, true)

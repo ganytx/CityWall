@@ -529,7 +529,10 @@ func remove_prop(prop: PropView, objects_layer: Node2D, shadows_layer: Node2D) -
 
 
 ## 仅对有实体碰撞的树/石绘制 3 圈接触阴影，复用预计算单位圆顶点减少每帧 CPU 开销。
-func draw_contacts(contacts_node: Node2D, solid_props: Array[PropView], projection: WorldProjection) -> void:
+## 正式世界将顶点保存在每块的局部坐标，透明度交给共享材质。菜单沿用原先的整层绘制。
+func draw_contacts(contacts_node: Node2D, solid_props: Array[PropView], projection: WorldProjection, per_chunk: bool = false) -> void:
+	var origin := contacts_node.position if per_chunk else Vector2.ZERO
+	var base_opacity := 1.0 if per_chunk else contact_shadow_opacity
 	var polygon := PackedVector2Array()
 	polygon.resize(CONTACT_SEGMENTS)
 	for view in solid_props:
@@ -537,10 +540,10 @@ func draw_contacts(contacts_node: Node2D, solid_props: Array[PropView], projecti
 			continue
 		var extent := Vector2(view.placement.cells.size * Layout.CELL_SIZE)
 		var radii := projection.ground_to_view(extent * Vector2(0.46, 0.28))
-		var root_pos := view.node.position - Vector2(0.0, _rock_contact_lift(view))
+		var root_pos := view.node.position - origin - Vector2(0.0, _rock_contact_lift(view))
 		for ring in range(3):
 			var ring_radii: Vector2 = radii * float(CONTACT_RING_FACTORS[ring])
-			var opacity: float = contact_shadow_opacity * float(CONTACT_RING_OPACITIES[ring])
+			var opacity: float = base_opacity * float(CONTACT_RING_OPACITIES[ring])
 			for vertex in range(CONTACT_SEGMENTS):
 				polygon[vertex] = (root_pos + _contact_unit_circle[vertex] * ring_radii).round()
 			contacts_node.draw_colored_polygon(polygon, Color(

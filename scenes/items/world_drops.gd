@@ -21,6 +21,8 @@ const PICKUP_DELAY: float = 0.14
 const PICKUP_RADIUS_PX: float = 24.0
 const SCATTER_MIN_PX: float = 10.0
 const SCATTER_MAX_PX: float = 24.0
+## 生产落点限制在格内。调大普通弹散时仍要保留落点边缘余量。
+const OUTPUT_SCATTER_SCALE: float = 0.5
 const POP_HEIGHT_MIN: float = 12.0
 const POP_HEIGHT_MAX: float = 18.0
 const DEFAULT_SPLIT_PIECES: int = 5
@@ -43,6 +45,8 @@ class DropEntity:
 	var merge_pulse: float = 0.0
 	## 基地 3 格内物流装置投出的物品设为 true，避免被自己或邻近运输装置反复吸回，但基地仓库和玩家可拾取。
 	var ignore_logistics: bool = false
+	## 定向产物只能在同一落点格合堆，避免被邻近旧堆拖出节点收料区。
+	var directed_output: bool = false
 	var absorbing_to_base: bool = false
 	var absorb_elapsed: float = 0.0
 	var absorb_start_ground := Vector2.ZERO
@@ -101,7 +105,11 @@ func total_amount_near(center_cell: Vector2i, radius_cells: int = 1) -> int:
 
 
 ## 生成掉落物。批量物品按上限拆分为多份飞散弹出，已有掉落物留在原地不重新回弹。
-func spawn_drop(cell: Vector2i, item: ItemDefinition, amount: int, split_max_pieces: int = DEFAULT_SPLIT_PIECES) -> void:
+## 定向生产时 cell 为落点，launch_offset_cells 指向起跳格。普通掉落继续从原格随机飞散。
+func spawn_drop(
+	cell: Vector2i, item: ItemDefinition, amount: int,
+	split_max_pieces: int = DEFAULT_SPLIT_PIECES, launch_offset_cells: Vector2i = Vector2i.ZERO
+) -> void:
 	if item == null or item.item_id == &"" or amount <= 0:
 		return
 	var piece_count := mini(amount, maxi(1, split_max_pieces))
@@ -119,7 +127,11 @@ func spawn_drop(cell: Vector2i, item: ItemDefinition, amount: int, split_max_pie
 		entity.item = item
 		entity.amount = piece_amount
 		entity.cell = cell
-		entity.start_offset = Vector2.ZERO
+		entity.directed_output = launch_offset_cells != Vector2i.ZERO
+		entity.start_offset = Vector2(launch_offset_cells) * CELL_SIZE
+		# 各件木头仍有独立弧线，落点偏移缩至 5～12 px，严格小于半格。
+		if entity.directed_output:
+			distance = minf(distance * OUTPUT_SCATTER_SCALE, CELL_SIZE * 0.5 - 1.0)
 		entity.target_offset = Vector2(cos(angle), sin(angle)) * distance
 		entity.pop_duration = POP_DURATION + randf_range(-0.04, 0.05)
 		entity.pop_height = randf_range(POP_HEIGHT_MIN, POP_HEIGHT_MAX)
@@ -345,7 +357,10 @@ func take_one_in_rect(
 		var ground_cell := _ground_to_cell(ground_pos)
 		if not area.has_point(entity.cell) and not area.has_point(ground_cell):
 			continue
-		if check_player and entity.age >= entity.player_pickup_delay and ground_pos.distance_squared_to(player_ground_pos) <= priority_sq and player_inventory.can_accept(entity.item):
+		# 定向产物只在玩家实际能拾取的半径内让行，避免玩家站在 24～40 px 之间时两边都不收。
+		# 普通掉落继续保留原有的提前避让距离，背包已满时一律交给物流。
+		var yield_sq := PICKUP_RADIUS_PX * PICKUP_RADIUS_PX if entity.directed_output else priority_sq
+		if check_player and entity.age >= entity.player_pickup_delay and ground_pos.distance_squared_to(player_ground_pos) <= yield_sq and player_inventory.can_accept(entity.item):
 			continue
 		var picked := entity.item
 		entity.amount -= 1
@@ -499,6 +514,8 @@ func _schedule_merges_near(center_cell: Vector2i) -> void:
 		if not entity.is_settled():
 			continue
 		var key := "%s:%d" % [String(entity.item.item_id), 1 if entity.ignore_logistics else 0]
+		if entity.directed_output:
+			key += ":output:%d:%d" % [entity.cell.x, entity.cell.y]
 		if not by_item.has(key):
 			by_item[key] = []
 		by_item[key].append(entity)

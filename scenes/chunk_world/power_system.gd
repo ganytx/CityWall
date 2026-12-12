@@ -79,6 +79,9 @@ var _is_cell_active_fn: Callable
 var _next_order_id: int = 1
 var _nodes: Dictionary[Vector2i, PowerNode] = {}
 var _active_edges: Array[ArcEdge] = []
+## 仅记录本轮分配成功的「用电设备根格 → 实际供电特斯拉根格」。这张表只供地面白线使用，
+## 不加入骨干最小生成树、地图电弧或存档，读档后由供电结果重新推导。
+var _supply_sources: Dictionary[Vector2i, Vector2i] = {}
 var _arc_time: float = 0.0
 var _save_dirty := false
 ## 历史区块损坏须停下读档，候选索引写入失败则可保留当前游标等待玩家重试。
@@ -288,7 +291,7 @@ func advance(delta: float) -> void:
 			_save_dirty = true
 			var output_cell := _pick_output_cell(node.cell)
 			var drop_item := (COPPER_ITEM as ItemDefinition) if randf() < extractor_copper_chance else (STONE_ITEM as ItemDefinition)
-			_drop_system.spawn_drop(output_cell, drop_item, 1)
+			_drop_system.spawn_production_drop(Rect2i(node.cell, Vector2i.ONE), output_cell, drop_item, 1)
 
 
 func is_powered(cell: Vector2i) -> bool:
@@ -316,6 +319,29 @@ func get_map_network_snapshot() -> Dictionary:
 			"powered": edge.powered,
 		})
 	return {"nodes": node_list, "edges": edge_list}
+
+
+func has_supply_wires() -> bool:
+	return not _supply_sources.is_empty()
+
+
+## 复用地面布线层。先以实际占地中心换算到局部地面，再做与地表相同的压缩和透视。
+## 直接连接两端，不走工厂的避障路径。暗色细边让白线在雪地和浅色地板上也清楚。
+func draw_supply_wires(canvas: Node2D) -> void:
+	for cell: Vector2i in _supply_sources:
+		var source := _supply_sources[cell]
+		if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(source) and not _is_cell_active_fn.call(cell):
+			continue
+		var start := _ground_wire_point(source, NodeKind.TESLA_COIL)
+		var end := _ground_wire_point(cell, _nodes[cell].kind)
+		canvas.draw_line(start, end, Color(0.07, 0.09, 0.12, 0.42), 2.5, true)
+		canvas.draw_line(start, end, Color(1.0, 1.0, 1.0, 0.94), 1.15, true)
+
+
+func _ground_wire_point(cell: Vector2i, kind: int) -> Vector2:
+	var corner: Vector2 = _local_ground_fn.call(cell)
+	var center := corner + Vector2(StructureCatalog.footprint_size(kind)) * (CELL_SIZE * 0.5)
+	return _projection.project_drawn(_projection.ground_to_view(center))
 
 
 func draw_power_arcs(canvas: Node2D) -> void:
@@ -411,6 +437,7 @@ func is_cell_in_watchtower_range(cell: Vector2i, chunks_side: int = 2) -> bool:
 ## 再为含发电机的连通分量内距特斯拉 8 格以内的耗电设备按安装顺序无线分配供电名额（特斯拉与设备之间不绘制电弧）。
 func _rebuild_network() -> void:
 	_active_edges.clear()
+	_supply_sources.clear()
 	var backbones: Array[PowerNode] = []
 	var extractors: Array[PowerNode] = []
 	for node: PowerNode in _nodes.values():
@@ -508,7 +535,8 @@ func _rebuild_network() -> void:
 			var member: PowerNode = member_v
 			member.powered = true
 
-		# 为距本分量内已通电特斯拉 8 格内的耗电设备无线分配名额；特斯拉与耗电设备之间不生成电弧线段。
+		# 仍按安装顺序分配名额。只在成功分配时记录本分量内的最近特斯拉，
+		# 避免把设备画到更近但断电、满载或属于另一电网的装置上。
 		var used := 0
 		var comp_extractors: Array[PowerNode] = []
 		for ext in extractors:
@@ -525,6 +553,7 @@ func _rebuild_network() -> void:
 					nearest_tesla = tesla
 			if nearest_tesla != null:
 				ext.powered = true
+				_supply_sources[ext.cell] = nearest_tesla.cell
 				powered_extractors[ext.cell] = true
 				comp_extractors.append(ext)
 				used += 1

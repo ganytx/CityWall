@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scenes/main_menu/main_menu.gd" id="1_menu"]
-[ext_resource type="Script" path="res://scenes/main_menu/menu_backdrop.gd" id="2_backdrop"]
+[ext_resource type="Script" path="res://scenes/main_menu/menu_world_backdrop.gd" id="2_world_backdrop"]
 
 [node name="MainMenu" type="Control"]
 texture_filter = 1
@@ -13,7 +13,18 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_menu")
 
-[node name="Backdrop" type="Control" parent="."]
+[node name="WorldViewport" type="SubViewport" parent="."]
+handle_input_locally = false
+canvas_item_default_texture_filter = 0
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="MenuShowcaseWorld" type="Node2D" parent="WorldViewport"]
+texture_filter = 1
+script = ExtResource("2_world_backdrop")
+
+[node name="WorldBackdropView" type="TextureRect" parent="."]
+texture_filter = 2
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -21,7 +32,18 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-script = ExtResource("2_backdrop")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="MenuScrim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.0863, 0.0588, 0.0431, 0.25)
 
 [node name="MainCenter" type="CenterContainer" parent="."]
 layout_mode = 1
@@ -54,8 +76,8 @@ stretch_mode = 5
 
 [node name="TitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock/TitleRow"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.89, 0.67, 1)
-theme_override_colors/font_shadow_color = Color(0.03, 0.05, 0.07, 1)
+theme_override_colors/font_color = Color(1, 0.9608, 0.8745, 1)
+theme_override_colors/font_shadow_color = Color(0.1098, 0.0588, 0.0314, 1)
 theme_override_constants/shadow_offset_x = 2
 theme_override_constants/shadow_offset_y = 2
 theme_override_font_sizes/font_size = 28
@@ -64,7 +86,10 @@ horizontal_alignment = 1
 
 [node name="SubtitleLabel" type="Label" parent="MainCenter/VBox/TitleBlock"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.46, 0.82, 0.88, 0.92)
+theme_override_colors/font_color = Color(1, 0.9333, 0.8118, 1)
+theme_override_colors/font_shadow_color = Color(0.1098, 0.0588, 0.0314, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 10
 text = "CITY WALL"
 horizontal_alignment = 1
@@ -78,32 +103,34 @@ theme_type_variation = &"DialogCard"
 [node name="Buttons" type="VBoxContainer" parent="MainCenter/VBox/MenuCard"]
 layout_mode = 2
 theme_override_constants/separation = 8
+alignment = 0
 
 [node name="NewWorldBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
 theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
 text = "新世界"
 
 [node name="LoadSaveBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
 custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
 text = "加载存档"
 
 [node name="ExitBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+theme_type_variation = &"DangerButton"
 custom_minimum_size = Vector2(0, 27)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 13
 text = "退出"
 
 [node name="FooterLabel" type="Label" parent="MainCenter/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.70, 0.78, 0.76, 1)
+theme_override_colors/font_color = Color(1, 0.9333, 0.8118, 1)
+theme_override_colors/font_shadow_color = Color(0.1098, 0.0588, 0.0314, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 10
 text = "当前已有 0 个世界存档"
 horizontal_alignment = 1
@@ -125,7 +152,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.035, 0.05, 0.68)
+color = Color(0.0863, 0.0588, 0.0431, 0.48)
 
 [node name="Center" type="CenterContainer" parent="NewWorldOverlay"]
 layout_mode = 1
@@ -146,14 +173,14 @@ theme_override_constants/separation = 7
 
 [node name="Header" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 16
 text = "创建新世界"
 horizontal_alignment = 1
 
 [node name="NameLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.84, 0.82, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 11
 text = "存档名称（可选）"
 
@@ -165,7 +192,7 @@ max_length = 24
 
 [node name="SeedLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.84, 0.82, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 11
 text = "世界种子（可选正整数）"
 
@@ -183,14 +210,13 @@ max_length = 10
 [node name="RandomSeedBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/SeedRow"]
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 11
 text = "随机"
 
 [node name="ErrorLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.48, 0.42, 1)
+theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 10
 autowrap_mode = 3
 
@@ -203,14 +229,12 @@ alignment = 1
 theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(96, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "创建并进入"
 
 [node name="CancelBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
 custom_minimum_size = Vector2(76, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "取消"
 
@@ -231,7 +255,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.035, 0.05, 0.68)
+color = Color(0.0863, 0.0588, 0.0431, 0.48)
 
 [node name="Center" type="CenterContainer" parent="LoadSaveOverlay"]
 layout_mode = 1
@@ -256,28 +280,27 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="LoadSaveOverlay/Center/Card/Content/Header"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 15
 text = "加载存档"
 
 [node name="CountLabel" type="Label" parent="LoadSaveOverlay/Center/Card/Content/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.55, 0.88, 0.90, 1)
+theme_type_variation = &"TimberAccent"
 theme_override_font_sizes/font_size = 10
 text = "共 0 个存档"
 
 [node name="BackBtn" type="Button" parent="LoadSaveOverlay/Center/Card/Content/Header"]
 custom_minimum_size = Vector2(56, 24)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 11
 text = "返回"
 
 [node name="StatusLabel" type="Label" parent="LoadSaveOverlay/Center/Card/Content"]
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(0.96, 0.48, 0.42, 1)
+theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 10
 autowrap_mode = 3
 
@@ -308,7 +331,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.01, 0.02, 0.03, 0.72)
+color = Color(0.0863, 0.0588, 0.0431, 0.54)
 
 [node name="Center" type="CenterContainer" parent="DeleteConfirmOverlay"]
 layout_mode = 1
@@ -329,14 +352,13 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="DeleteConfirmOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.65, 0.55, 1)
+theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 15
 text = "确认删除存档"
 horizontal_alignment = 1
 
 [node name="MessageLabel" type="Label" parent="DeleteConfirmOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.84, 0.88, 0.86, 1)
 theme_override_font_sizes/font_size = 11
 autowrap_mode = 3
 
@@ -349,13 +371,11 @@ alignment = 1
 theme_type_variation = &"DangerButton"
 custom_minimum_size = Vector2(88, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.62, 0.56, 1)
 theme_override_font_sizes/font_size = 12
 text = "确认删除"
 
 [node name="CancelBtn" type="Button" parent="DeleteConfirmOverlay/Center/Card/Content/Actions"]
 custom_minimum_size = Vector2(74, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "取消"

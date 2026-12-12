@@ -29,16 +29,17 @@ func _ready() -> void:
 	vbox.add_theme_constant_override("separation", 2)
 	margin.add_child(vbox)
 
+	# 悬停窗由脚本创建，标题和说明直接读取全局木框主题，和地图中的同类提示保持一致。
 	_title_label = Label.new()
 	_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_label.add_theme_font_size_override("font_size", 11)
-	_title_label.add_theme_color_override("font_color", Color(0.98, 0.90, 0.66, 1.0))
+	_title_label.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 	vbox.add_child(_title_label)
 
 	_body_label = Label.new()
 	_body_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body_label.add_theme_font_size_override("font_size", 10)
-	_body_label.add_theme_color_override("font_color", Color(0.86, 0.91, 0.89, 1.0))
+	_body_label.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 	vbox.add_child(_body_label)
 
 

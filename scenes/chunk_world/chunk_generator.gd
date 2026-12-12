@@ -55,6 +55,10 @@ class Chunk:
 	var moss := PackedByteArray()
 	var tree_index := PackedByteArray()
 	var grass := PackedByteArray()
+	# 仅在常驻内存复用。后台完成后整块移交主线程，不写入区块存档。
+	var biome_mask_bytes := PackedByteArray()
+	var cell_weights := PackedColorArray()
+	var deposits := PackedByteArray()
 	# 石头整块归属单一区块。存档保存根格记录，读取时重建下面的本地占格索引。
 	var rock_index := PackedByteArray()
 	var rocks: Array[Layout.Placement] = []
@@ -62,6 +66,8 @@ class Chunk:
 	var cell_payloads: Dictionary[int, PackedByteArray] = {}
 	# 破坏记录归属物件左上根格。跨区块树的生成快照留在原处供校验和查找归属。
 	var removed_nature: Dictionary[int, bool] = {}
+	# 水晶由种子推算，没有树石那样的根格记录。单独保存破碎格，铺拆地板都不能让它重生。
+	var removed_crystals: Dictionary[int, bool] = {}
 	# 包含跨界伸入的树，用于本区块占格查询。只有左上格所在区块负责创建精灵和碰撞。
 	var trees: Array[Layout.Placement] = []
 
@@ -126,6 +132,13 @@ var desert_copper_chance: float = 0.34
 var forest_crystal_chance: float = 0.04
 var plains_crystal_chance: float = 0.06
 var snow_crystal_chance: float = 0.58
+## 可选宏观生态覆盖表（供只读展示世界精确编排巡游路径，正式世界留空不受任何影响）。
+var macro_biome_overrides: Dictionary[Vector2i, int] = {}
+
+## 单个生成器独享的宏观采样缓存。只在后台参数固定后启用，菜单可继续动态覆盖生态。
+var cache_macro_samples := false
+var _sites: Dictionary[Vector2i, Vector2] = {}
+var _kinds: Dictionary[Vector2i, int] = {}
 
 
 func _init(p_seed: int, p_tree_density: float, p_grass_density: float) -> void:
@@ -199,6 +212,11 @@ func biome_at(world_cell: Vector2i) -> StringName:
 
 ## 为地表着色器生成 18×18（四边含 1 格边界余量）的 RGBA8 生态混合遮罩，保证相邻区块接缝连续。
 func build_biome_mask(origin: Vector2i) -> Image:
+	return Image.create_from_data(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_RGBA8, _biome_mask_bytes(origin))
+
+
+## 工作线程只构造字节，不创建纹理或访问渲染服务器。菜单仍复用上面的 Image 入口。
+func _biome_mask_bytes(origin: Vector2i) -> PackedByteArray:
 	var start := origin - Vector2i.ONE
 	var warp_cx := _noise_patch(start, 24, Channel.BIOME_WARP_X)
 	var warp_cy := _noise_patch(start, 24, Channel.BIOME_WARP_Y)
@@ -220,7 +238,29 @@ func build_biome_mask(origin: Vector2i) -> Image:
 			bytes[b_idx + 1] = roundi(clampf(w.g, 0.0, 1.0) * 255.0)
 			bytes[b_idx + 2] = roundi(clampf(w.b, 0.0, 1.0) * 255.0)
 			bytes[b_idx + 3] = roundi(clampf(w.a, 0.0, 1.0) * 255.0)
-	return Image.create_from_data(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_RGBA8, bytes)
+	return bytes
+
+
+## 逐格生态按原函数求值，避免用量化后的 RGBA8 地表遮罩判断生态边界。
+## 矿点只缓存天然分布，水晶是否已破坏仍由 deposit_at 实时判断。
+func prepare_stream_data(chunk: Chunk) -> void:
+	chunk.biome_mask_bytes = _biome_mask_bytes(chunk.origin)
+	chunk.cell_weights.resize(SIDE * SIDE)
+	chunk.deposits.resize(SIDE * SIDE)
+	for y in range(SIDE):
+		for x in range(SIDE):
+			var i := y * SIDE + x
+			var cell := chunk.origin + Vector2i(x, y)
+			chunk.cell_weights[i] = biome_weights_at(cell)
+			chunk.deposits[i] = deposit_at(cell)
+
+
+## 旧存档和传送路径也可独立查询；跨区块物件使用其真实根格计算。
+func cell_weights_at(cell: Vector2i, data: Chunk) -> Color:
+	var local := cell - data.origin
+	if not data.cell_weights.is_empty() and Rect2i(Vector2i.ZERO, Vector2i.ONE * SIDE).has_point(local):
+		return data.cell_weights[local.y * SIDE + local.x]
+	return biome_weights_at(cell)
 
 
 func _noise_at(cell: Vector2i, period: int, channel: int) -> float:
@@ -245,6 +285,8 @@ func _biome_cell_site(macro_cell: Vector2i) -> Vector2:
 
 
 func _biome_kind_for_macro(macro_cell: Vector2i) -> int:
+	if macro_biome_overrides.has(macro_cell):
+		return int(macro_biome_overrides[macro_cell])
 	if macro_cell == Vector2i.ZERO:
 		return BiomeId.FOREST
 	# 内圈 4 个正交近邻只铺设温带生态（森林/平原），避免刚出基地即被沙漠与雪地紧贴包围。
@@ -316,9 +358,16 @@ func _voronoi_weights_at(warped: Vector2) -> Color:
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var mc := center_macro + Vector2i(dx, dy)
-			var d := warped.distance_to(_biome_cell_site(mc))
+			if cache_macro_samples and not _sites.has(mc):
+				# 限制长途探索的常驻缓存。清空后仍以相同的种子和坐标计算。
+				if _sites.size() >= 512:
+					_sites.clear()
+					_kinds.clear()
+				_sites[mc] = _biome_cell_site(mc)
+				_kinds[mc] = _biome_kind_for_macro(mc)
+			var d := warped.distance_to(_sites[mc] if cache_macro_samples else _biome_cell_site(mc))
 			dists[idx] = d
-			kinds[idx] = _biome_kind_for_macro(mc)
+			kinds[idx] = _kinds[mc] if cache_macro_samples else _biome_kind_for_macro(mc)
 			if d < min_dist:
 				min_dist = d
 			idx += 1
@@ -573,8 +622,17 @@ func place_rocks(chunk: Chunk) -> void:
 	chunk.rocks_initialized = true
 
 
-## 无状态查询绝对世界格是否生成铜矿脉或蓝水晶；兼容已有旧区块存档且不随加载顺序变化。
-func deposit_at(world_cell: Vector2i) -> int:
+## 世界与地图传入所属区块，先检查破碎记录，再推算矿点（包括出生保底水晶）。
+## 开始界面只展示原始地形，不传玩家区块。移除的格子不参与后续建造或碰撞判断。
+func deposit_at(world_cell: Vector2i, data: Chunk = null) -> int:
+	if data != null and not data.removed_crystals.is_empty():
+		var local := world_cell - data.origin
+		if data.removed_crystals.has(local.y * SIDE + local.x):
+			return DepositKind.NONE
+	if data != null and not data.deposits.is_empty():
+		var relative := world_cell - data.origin
+		if Rect2i(Vector2i.ZERO, Vector2i.ONE * SIDE).has_point(relative):
+			return data.deposits[relative.y * SIDE + relative.x]
 	if world_cell == SPAWN_BLUE_CRYSTAL:
 		return DepositKind.BLUE_CRYSTAL
 	if world_cell in SPAWN_COPPER_CELLS:

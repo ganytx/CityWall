@@ -139,7 +139,6 @@ offset_right = -110.0
 offset_bottom = 30.0
 mouse_filter = 2
 theme_type_variation = &"HudReadout"
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 11
 autowrap_mode = 3
 
@@ -192,7 +191,7 @@ theme_type_variation = &"DangerDialogCard"
 
 [node name="InfoLabel" type="Label" parent="HUD/RespawnOverlay/Card"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1.0, 0.72, 0.62, 1)
+theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 13
 text = "你被暗影吞噬了"
 horizontal_alignment = 1
@@ -243,7 +242,7 @@ mouse_filter = 0
 [node name="Card" type="PanelContainer" parent="HUD/FullMapOverlay"]
 custom_minimum_size = Vector2(524, 286)
 layout_mode = 2
-theme_type_variation = &"DialogCard"
+theme_type_variation = &"MapDialogCard"
 
 [node name="Content" type="VBoxContainer" parent="HUD/FullMapOverlay/Card"]
 layout_mode = 2
@@ -255,14 +254,14 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 14
 text = "世界探索地图"
 
 [node name="StatusLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.55, 0.90, 0.92, 1)
+theme_type_variation = &"TimberWater"
 theme_override_font_sizes/font_size = 10
 text = "左键拖动 · 滚轮缩放"
 clip_text = true
@@ -290,7 +289,7 @@ is_full_map = true
 
 [node name="LegendLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.76, 0.82, 0.80, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
 text = "◆青:基地(可传送) · 金点:玩家 · 电青/红渐层:电网/物流 · 金框:哨塔监控 · !:受击城墙"
 
@@ -317,7 +316,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.04, 0.06, 0.62)
+color = Color(0.0863, 0.0588, 0.0431, 0.46)
 
 [node name="Center" type="CenterContainer" parent="PauseLayer/PauseOverlay"]
 layout_mode = 1
@@ -338,14 +337,14 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.9, 0.72, 1)
+theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 16
 text = "游戏已暂停"
 horizontal_alignment = 1
 
 [node name="WorldInfoLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.68, 0.82, 0.84, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
 text = "世界"
 horizontal_alignment = 1
@@ -361,27 +360,25 @@ autowrap_mode = 3
 theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "继续"
 
 [node name="SaveBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "保存"
 
 [node name="ExitBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+theme_type_variation = &"DangerButton"
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "退出"
 
 [node name="HintLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.70, 0.68, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 9
 text = "退出将自动保存并返回开始界面 · ESC 继续"
 horizontal_alignment = 1
@@ -405,7 +402,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.05, 0.02, 0.03, 0.72)
+color = Color(0.1294, 0.0471, 0.0275, 0.54)
 
 [node name="Center" type="CenterContainer" parent="PauseLayer/GameOverOverlay"]
 layout_mode = 1
@@ -426,14 +423,13 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1.0, 0.42, 0.42, 1)
+theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 16
 text = "主基地已被摧毁 · 游戏结束"
 horizontal_alignment = 1
 
 [node name="StatsLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.86, 0.84, 0.80, 1)
 theme_override_font_sizes/font_size = 10
 text = "统计"
 horizontal_alignment = 1
@@ -443,20 +439,18 @@ autowrap_mode = 3
 theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "重新载入上次存档"
 
 [node name="ExitBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.92, 0.79, 1)
 theme_override_font_sizes/font_size = 12
 text = "返回主菜单"
 
 [node name="HintLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.68, 0.64, 0.64, 1)
+theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 9
 text = "主基地归零不会覆写上次存档，可安全重读重试"
 horizontal_alignment = 1

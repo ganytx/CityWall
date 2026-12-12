@@ -39,7 +39,10 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		qty.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		qty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		qty.add_theme_font_size_override("font_size", 9)
-		qty.add_theme_color_override("font_color", Color(0.98, 0.96, 0.88))
+		# 拖动中的堆叠数字与快捷栏共用亮字和深描边，图标本身保持原色。
+		qty.add_theme_color_override("font_color", get_theme_color(&"title", &"CityWallSkin"))
+		qty.add_theme_color_override("font_outline_color", get_theme_color(&"ink", &"CityWallSkin"))
+		qty.add_theme_constant_override("outline_size", 3)
 		qty.text = str(stack.amount)
 		preview.add_child(qty)
 

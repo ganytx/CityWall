@@ -14,7 +14,7 @@
 
 ## 铜矿、发电机、特斯拉、物流与领地农林设施图标
 
-`copper.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png`、`tree_seed.png`、`tree_farm.png`、`sub_base.png`、`bullet_factory.png`、`brick_factory.png`、`machine_gun.png` 均为 24×24 px 透明背景 RGBA 像素图标。分别由对应同名 `.tres` 资源提供。
+`copper.png`、`generator.png`、`tesla_coil.png`、`item_transporter.png`、`logistics_relay.png`、`tree_seed.png`、`tree_farm.png`、`sub_base.png`、`bullet_factory.png`、`brick_factory.png`、`machine_gun.png` 均为 24×24 px 透明背景 RGBA 像素图标。分别由对应同名 `.tres` 资源提供。子弹工厂和砖厂图标由对应的新世界立绘缩制，保持深色厂房与浅色砖房的区分。
 
 ## 石头图标
 

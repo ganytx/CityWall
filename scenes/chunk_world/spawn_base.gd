@@ -6,6 +6,9 @@ const COLUMN_ATLAS = preload("res://assets/world/forest/base_column_atlas.png")
 ## 只显示附件里的信标本体，光柱由世界依据视口实时绘制。
 const SPIRE_BODY_REGION := Rect2(0, 74, 29, 39)
 const SPIRE_VISUAL_SCALE: float = 1.65
+## 只平移贴图的局部绘制矩形，保持核心节点、透视根、八柱和碰撞位置不变。
+## 放大后底座中心距原贴图底边约 14 px，向下补回这段距离。
+const BEACON_DROP_PX := 14.0
 const COLUMN_VISUAL_SCALE: float = 1.5
 const COLUMN_REGIONS := [
 	Rect2(1, 1, 15, 57), Rect2(19, 1, 15, 57),
@@ -40,6 +43,14 @@ func _init(footprint: Rect2i, pillar_cells: Array, cell_size: float, make_sprite
 
 	_ensure_cached_textures()
 	beacon = _add_decoration(make_sprite, _spire_body_texture, SPIRE_VISUAL_SCALE)
+	# offset 会随立绘倍率一起缩放。菜单与主世界的光柱、夜间辉光、点击测试
+	# 均从 get_rect() 读取同一绘制矩形，避免移位后光口或热区留在原处。
+	beacon.offset.y += BEACON_DROP_PX / SPIRE_VISUAL_SCALE
+	var beacon_material := beacon.material as ShaderMaterial
+	if beacon_material != null:
+		var rect := beacon.get_rect()
+		beacon_material.set_shader_parameter("sprite_rect", Vector4(
+			rect.position.x, rect.position.y, rect.size.x, rect.size.y))
 
 	var center := Vector2(footprint.position) + Vector2(footprint.size) * 0.5
 	for i in range(pillar_cells.size()):

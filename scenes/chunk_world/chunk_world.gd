@@ -25,6 +25,7 @@ const SnowWeather = preload("res://scenes/chunk_world/snow_weather.gd")
 const GameOverMenu = preload("res://scenes/chunk_world/game_over_menu.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
+const ChunkStreamWorker = preload("res://scenes/chunk_world/chunk_stream_worker.gd")
 const ChunkSave = preload("res://scenes/chunk_world/chunk_save.gd")
 const PlayerController = preload("res://scenes/player/player_controller.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
@@ -107,6 +108,12 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 ## 哨塔立绘和投影的基础倍率。缩放后仍从占地南缘起立。
 @export_range(1.0, 2.5, 0.05) var watchtower_visual_scale: float = 1.5
 
+## 两种工厂共用显示倍率，保留 64×56 源图、2×2 占地和现有碰撞。
+@export_range(1.0, 2.0, 0.05) var factory_visual_scale: float = 1.25
+
+## 墙、门共用屏幕基准高度（透视前）。宽度仍为一格，实际像素只在立绘 Y 轴缩放。
+@export_range(50.0, 90.0, 1.0) var wall_visual_height_px: float = 66.0
+
 @export_group("Depth")
 ## F4 在同种子、同逻辑位置切换景深与基础显示。
 @export var depth_enabled: bool = true
@@ -126,8 +133,14 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 
 @export_group("Streaming")
 @export_range(1, 16) var data_chunks_per_frame: int = 4
-@export_range(1, 8) var view_chunks_per_frame: int = 1
-## 读盘或生成按整区块分批，达到时间预算后把其余区块留给下一帧。
+@export_range(1, 8) var view_chunks_per_frame: int = 2
+## 进入可移动状态后单独限制挂载。地表和物件分帧处理，预留物理更新及渲染提交时间。
+@export_range(250, 2500, 50) var mount_budget_usec: int = 900
+## 每帧最多创建的自然物、建筑根格合计。脚本计时不包含帧末的物理注册和 Y 排序。
+@export_range(2, 64, 1) var mount_items_per_frame: int = 12
+## 关闭后用于对比无后台线程的同步路径。启动世界时读取，运行中不切换线程。
+@export var threaded_streaming: bool = true
+## 主线程接收、挂载、回收和历史地图共用的软时限。后台有独立的有界队列。
 @export_range(500, 12000, 500) var data_budget_usec: int = 2500
 ## 到达 23×23 数据窗口的最外几圈时重定中心，旧窗口与新窗口重叠的部分直接复用。
 @export_range(1, 10, 1) var data_recenter_edge_chunks: int = 4
@@ -150,9 +163,15 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 ## 主基地信标每现实秒恢复的耐久。暂停时随世界模拟停住，与 F7/F8 的昼夜时间倍率独立。
 @export_range(0.0, 10.0, 0.1) var main_base_regen_per_second: float = 1.0
 
+## 仅主基地信标具备脉冲防御。半径取地面格距，间隔按未加速的游戏秒，命中时扣减暗影生命。
+## 不占供电名额、不消耗库存，分基地不会继承。最小间隔须覆盖单颗脉冲的飞行时间。
+@export_range(1.0, 16.0, 0.5) var base_pulse_range_cells: float = 6.0
+@export_range(0.25, 5.0, 0.05) var base_pulse_interval: float = 0.8
+@export_range(1.0, 100.0, 1.0) var base_pulse_damage: float = 12.0
+
 @export_group("Interaction")
 ## 玩家脚底到目标格中心的欧氏距离，单位为尚未投影的世界格。
-@export_range(1.0, 20.0, 0.5) var interaction_range_cells: float = 8.0
+@export_range(1.0, 20.0, 0.5) var interaction_range_cells: float = 6.0
 @export_range(1, 99, 1) var pickaxe_damage: int = 5
 @export_range(1, 999, 1) var grass_health: int = 5
 @export_range(1, 999, 1) var small_tree_health: int = 20
@@ -275,8 +294,8 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(0, 16, 1) var map_explore_margin_cells: int = 5
 
 @export_group("Time")
-## 完整 24 小时游戏日对应的现实分钟数（默认 24 分钟 = 24 游戏小时，即 1 现实秒 = 1 游戏分钟）。
-@export_range(0.5, 120.0, 0.5) var day_length_minutes: float = 24.0
+## 完整 24 小时游戏日对应的现实分钟数（默认 12 分钟，正常速度下 1 现实秒推进 2 游戏分钟）。
+@export_range(0.5, 120.0, 0.5) var day_length_minutes: float = 12.0
 ## 新世界初始时间（小时，06:00～20:00 为白天，默认上午 08:00）。
 @export_range(0.0, 23.95, 0.25) var initial_time_hours: float = 8.0
 ## 昼夜流逝倍速（正常为 1.0；可按 F7 在 ×1 / ×30 / ×120 间切换演示）。
@@ -326,15 +345,15 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(0.5, 6.0, 0.25) var depth_blur_radius_px: float = 3.25
 
 @export_group("Enemies")
-## 第几晚起开始刷新暗影敌人（第 1~3 晚为安全夜晚，默认第 4 晚起生成）。
-@export_range(1, 20, 1) var enemy_start_night: int = 4
-## 第 4 晚及之后入夜后首波暗影出现的延迟（秒）。
+## 第几晚起开始刷新暗影敌人（默认前两晚安全，第 3 晚起生成）。
+@export_range(1, 20, 1) var enemy_start_night: int = 3
+## 从首个有暗影的夜晚起，每晚入夜后首波出现的延迟（现实秒）。
 @export_range(1.0, 120.0, 1.0) var wave_first_delay_seconds: float = 8.0
 ## 同晚内相邻两波暗影刷新的时间间隔（秒）。
 @export_range(10.0, 300.0, 5.0) var wave_interval_seconds: float = 65.0
-## 第 4 晚起每波基础刷怪数量。
+## 首个有暗影的夜晚，每波的基础数量。
 @export_range(1, 20, 1) var wave_base_count: int = 4
-## 第 4 晚之后每增加一晚，每波额外递增的暗影数量。
+## 从首个有暗影的夜晚算起，每增加一晚，每波额外递增的暗影数量。
 @export_range(0, 10, 1) var wave_count_per_night: int = 1
 ## 单波刷怪数量上限。
 @export_range(1, 30, 1) var wave_max_count: int = 12
@@ -342,8 +361,10 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(5, 100, 5) var max_active_enemies: int = 40
 ## 每只暗影的最大生命值。
 @export_range(5.0, 200.0, 5.0) var shadow_max_health: float = 35.0
-## 暗影向锁定领地移动的速度（逻辑像素/秒）。
-@export_range(16.0, 180.0, 2.0) var shadow_move_speed: float = 68.0
+## 以每只暗影的地面位置为中心，横纵各延伸半个边长。与哨塔参数独立。
+@export_range(1, 6, 1) var shadow_chase_chunks_side: int = 2
+## 追逐和攻城都相对玩家的基础地面移速计算，玩家停步、撞墙时暗影仍能正常前进。
+@export_range(0.1, 3.0, 0.05) var shadow_speed_multiplier: float = 1.2
 ## 暗影每次攻击建筑或石墙造成的伤害。
 @export_range(1.0, 100.0, 1.0) var shadow_attack_damage: float = 10.0
 ## 暗影连续攻击建筑或石墙的间隔（秒）。
@@ -411,11 +432,21 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @onready var game_over_menu: GameOverMenu = $PauseLayer/GameOverOverlay
 
 
+## 只复用已离开场景树的地表资源，不缓存旧建筑、碰撞或区块数据。
+class GroundBuffers:
+	var material := ShaderMaterial.new()
+	var moss: ImageTexture
+	var biome: ImageTexture
+	var floor_mask: ImageTexture
+
+
 class ChunkView:
+	var buffers: GroundBuffers
 	var terrain: ColorRect
+	var contact_layer: Node2D
 	# 左上格是自然物件的稳定键。大树四个根格通过生成数据解析到同一键。
 	var props: Dictionary[Vector2i, WorldVisuals.PropView] = {}
-	# 单独保存实体碰撞物件，供接触阴影快速绘制与 O(1) 区块卸载。
+	# 单独保存实体碰撞物件，供本区块接触阴影绘制与投影更新。
 	var solid_props: Array[WorldVisuals.PropView] = []
 
 
@@ -482,6 +513,38 @@ var _data: Dictionary[Vector2i, Generator.Chunk] = {}
 var _active: Dictionary[Vector2i, ChunkView] = {}
 var _data_queue: Array[Vector2i] = []
 var _view_queue: Array[Vector2i] = []
+# 常驻后台线程只负责读和算。界面、物理、存档提交与下列队列只由主线程操作。
+var _stream_worker := ChunkStreamWorker.new()
+var _background_ready := false
+var _retire_queue: Array[Vector2i] = []
+# 数据窗口重定中心时先移出查询表，分帧释放大量树石对象，避免在物理帧集中析构。
+var _retired_data: Array[Generator.Chunk] = []
+var _ground_pool: Array[GroundBuffers] = []
+# 移动时装卸交替让出一帧，避免同帧同时触发旧碰撞移除与新碰撞注册。
+var _retired_view_last_frame := false
+var _mount: ChunkView
+var _mount_coord := Vector2i.ZERO
+var _mount_props: Array[Layout.Placement] = []
+var _mount_index := 0
+# F3 展示上一秒内各阶段峰值。后台为单块，主线程为一次调度或一次物理帧。
+var _peak_worker := 0
+var _peak_stream := 0
+var _peak_mount := 0
+var _last_contact_opacity := -1.0
+var _contact_draw_usec := 0
+var _peak_contacts := 0
+var _peak_ground := 0
+var _peak_objects := 0
+var _peak_publish := 0
+var _peak_retire := 0
+var _peak_window := 0
+var _peak_map := 0
+var _peak_map_save := 0
+var _peak_boundary := 0
+var _peak_frame := 0
+var _last_frame_usec := 0
+var _sample_start := 0
+var _timing_text := ""
 var _data_window := Rect2i()
 var _view_window := Rect2i()
 var _player_chunk := Vector2i.ZERO
@@ -533,6 +596,7 @@ func _ready() -> void:
 	_tree_extent = _visuals.tree_art_extent()
 	_drop_system.configure(
 		objects,
+		_logistics_system.pick_production_landing,
 		_visuals,
 		_projection,
 		_is_cell_active,
@@ -558,7 +622,7 @@ func _ready() -> void:
 		_territory_system,
 		_local_ground,
 		_build_system.is_cell_blocked,
-		_player_ground_pos,
+		_player_pickup_ground_pos,
 		_is_cell_active
 	)
 	_logistics_system.state_changed.connect(_on_logistics_topology_changed)
@@ -585,10 +649,11 @@ func _ready() -> void:
 	_factory_system.state_changed.connect(_on_factory_state_changed)
 	_factory_system.set_ground_wires_layer(factory_ground_wires, _build_system.is_cell_blocked_cached)
 	_power_system.network_rebuilt.connect(_factory_system.sync_all_factory_visuals)
+	# 最后一台设备断电后仍需清掉上一帧缓存的白线。
+	_power_system.network_rebuilt.connect(factory_ground_wires.queue_redraw)
 	_build_system.configure(
 		objects,
 		shadows,
-		contacts,
 		player,
 		hotbar.inventory,
 		_projection,
@@ -679,14 +744,14 @@ func _ready() -> void:
 	)
 
 	craft_panel.configure(hotbar.inventory, _base_inventory, _can_reach_base, _production_stats)
-	_map_system.configure(null, _cached_or_saved_chunk)
+	_map_system.configure(null, _cached_or_saved_chunk, _get_data_chunk)
 	minimap_canvas.configure(_map_system, _territory_system)
 	full_map_canvas.configure(_map_system, _territory_system, _power_system, _logistics_system, _enemy_system, watchtower_chunks_side)
 	minimap_canvas.open_full_map_requested.connect(_open_full_map)
 	full_map_canvas.teleport_requested.connect(teleport_to_base)
 	full_map_canvas.hover_status_changed.connect(_on_full_map_hover_changed)
 	full_map_locate.pressed.connect(full_map_canvas.center_on_player)
-	full_map_close.pressed.connect(full_map_overlay.hide)
+	full_map_close.pressed.connect(_close_full_map)
 	pause_menu.resume_requested.connect(_resume_from_pause)
 	pause_menu.save_requested.connect(_on_pause_save_pressed)
 	pause_menu.exit_to_menu_requested.connect(_on_pause_exit_pressed)
@@ -750,12 +815,24 @@ func _ready() -> void:
 	hotbar.selection_changed.connect(_on_hotbar_selection_changed)
 	_power_system.state_changed.connect(_save_power_state)
 	_generator = Generator.new(seed_value, _save.tree_density, _save.grass_density)
-	_sync_generator_biome_configs()
+	_sync_generator_biome_configs(_generator)
+	if threaded_streaming:
+		# 复制同一份 Inspector 参数，后台独享生成器与缓存，不从工作线程读取场景节点。
+		var background_generator := Generator.new(seed_value, _save.tree_density, _save.grass_density)
+		_sync_generator_biome_configs(background_generator)
+		var start_error := _stream_worker.start(background_generator)
+		_background_ready = start_error == OK
+		if _background_ready:
+			_save.chunk_will_write.connect(_stream_worker.cancel_read)
+		else:
+			push_warning("区块后台线程启动失败，改用同步流送：" + error_string(start_error))
 	_build_system.set_generator(_generator)
 	_map_system.set_generator(_generator)
 	_player_chunk = Generator.cell_to_chunk(world_cell_at_view(player.position))
 	_refresh_streaming_windows()
 	_update_hud()
+	MusicManager.enter_world()
+	MusicManager.update_world_context(_generator.biome_id_at(world_cell_at_view(player.position)), _day_night.is_daytime())
 
 
 func _sync_module_configs() -> void:
@@ -772,6 +849,8 @@ func _sync_module_configs() -> void:
 	_visuals.tree_visual_scale = tree_visual_scale
 	_visuals.tree_root_lowering = tree_root_lowering
 	_build_system.watchtower_visual_scale = watchtower_visual_scale
+	_build_system.factory_visual_scale = factory_visual_scale
+	_build_system.wall_visual_height_px = wall_visual_height_px
 
 	_mining_system.interaction_range_cells = interaction_range_cells
 	_mining_system.pickaxe_damage = pickaxe_damage
@@ -824,6 +903,8 @@ func _sync_module_configs() -> void:
 	_logistics_system.logistics_send_interval = logistics_send_interval
 	_logistics_system.logistics_pickup_interval = logistics_pickup_interval
 
+	# 两座工厂原图等高，状态图标按同一显示高度跟随屋顶，切换景深时由 FactorySystem 重新定位。
+	_factory_system.factory_height_px = BuildSystem.BULLET_FACTORY_TEX.get_height() * factory_visual_scale
 	_factory_system.factory_supply_chunks_side = factory_chunks_side
 	_factory_system.bullet_produce_interval = bullet_produce_interval
 	_factory_system.bullet_copper_cost = bullet_copper_cost
@@ -842,6 +923,9 @@ func _sync_module_configs() -> void:
 	_factory_system.turret_fire_interval = turret_fire_interval
 	_factory_system.turret_bullet_damage = turret_bullet_damage
 
+	_enemy_system.base_pulse_range_cells = base_pulse_range_cells
+	_enemy_system.base_pulse_interval = base_pulse_interval
+	_enemy_system.base_pulse_damage = base_pulse_damage
 	_enemy_system.enemy_start_night = enemy_start_night
 	_enemy_system.wave_first_delay_seconds = wave_first_delay_seconds
 	_enemy_system.wave_interval_seconds = wave_interval_seconds
@@ -850,7 +934,7 @@ func _sync_module_configs() -> void:
 	_enemy_system.wave_max_count = wave_max_count
 	_enemy_system.max_active_enemies = max_active_enemies
 	_enemy_system.shadow_max_health = shadow_max_health
-	_enemy_system.shadow_move_speed = shadow_move_speed
+	_enemy_system.shadow_chase_chunks_side = shadow_chase_chunks_side
 	_enemy_system.shadow_attack_damage = shadow_attack_damage
 	_enemy_system.shadow_attack_interval = shadow_attack_interval
 	_enemy_system.shadow_kill_player_radius = shadow_kill_player_radius
@@ -895,27 +979,25 @@ func _load_biome_ground_textures() -> void:
 	_desert_ground_b = WorldVisuals._load_biome_tex("res://assets/world/biomes/desert/ground_sandstone.png", DIRT)
 
 
-func _sync_generator_biome_configs() -> void:
-	if _generator == null:
-		return
-	_generator.biome_cell_side = biome_cell_side
-	_generator.biome_blend_cells = biome_blend_cells
-	_generator.forest_biome_weight = forest_biome_weight
-	_generator.plains_biome_weight = plains_biome_weight
-	_generator.snow_biome_weight = snow_biome_weight
-	_generator.desert_biome_weight = desert_biome_weight
-	_generator.plains_tree_density = plains_tree_density
-	_generator.snow_tree_density = snow_tree_density
-	_generator.forest_rock_chance = forest_rock_chance
-	_generator.plains_rock_chance = plains_rock_chance
-	_generator.snow_rock_chance = snow_rock_chance
-	_generator.desert_rock_chance = desert_rock_chance
-	_generator.forest_copper_chance = forest_copper_chance
-	_generator.plains_copper_chance = plains_copper_chance
-	_generator.desert_copper_chance = desert_copper_chance
-	_generator.forest_crystal_chance = forest_crystal_chance
-	_generator.plains_crystal_chance = plains_crystal_chance
-	_generator.snow_crystal_chance = snow_crystal_chance
+func _sync_generator_biome_configs(target: Generator) -> void:
+	target.biome_cell_side = biome_cell_side
+	target.biome_blend_cells = biome_blend_cells
+	target.forest_biome_weight = forest_biome_weight
+	target.plains_biome_weight = plains_biome_weight
+	target.snow_biome_weight = snow_biome_weight
+	target.desert_biome_weight = desert_biome_weight
+	target.plains_tree_density = plains_tree_density
+	target.snow_tree_density = snow_tree_density
+	target.forest_rock_chance = forest_rock_chance
+	target.plains_rock_chance = plains_rock_chance
+	target.snow_rock_chance = snow_rock_chance
+	target.desert_rock_chance = desert_rock_chance
+	target.forest_copper_chance = forest_copper_chance
+	target.plains_copper_chance = plains_copper_chance
+	target.desert_copper_chance = desert_copper_chance
+	target.forest_crystal_chance = forest_crystal_chance
+	target.plains_crystal_chance = plains_crystal_chance
+	target.snow_crystal_chance = snow_crystal_chance
 
 
 func _choose_seed(requested_seed: int = 0) -> void:
@@ -937,9 +1019,8 @@ func _setup_view_layers() -> void:
 	_build_player_effects()
 	var contact_material := _visuals.make_shadow_material(1.0, _perspective_rate(), false)
 	contact_material.set_shader_parameter("height_fade", false)
-	contact_material.set_shader_parameter("shadow_opacity", 1.0)
+	contact_material.set_shader_parameter("shadow_opacity", _visuals.contact_shadow_opacity)
 	contacts.material = contact_material
-	contacts.draw.connect(_draw_contacts)
 	_day_night.configure_light_pool(night_lights, _collect_night_occluders)
 	var unshaded_overlay := CanvasItemMaterial.new()
 	unshaded_overlay.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
@@ -1015,6 +1096,11 @@ func _is_interaction_ready() -> bool:
 	return _movement_ready and _storage_error.is_empty() and not _player_dead and not _game_over
 
 
+## 玩家尚未入场或已阵亡时不占用地面掉落物的拾取优先权。
+func _player_pickup_ground_pos() -> Vector2:
+	return _player_ground_pos() if _can_player_collect_drops() else Vector2(INF, INF)
+
+
 func _can_player_collect_drops() -> bool:
 	return _movement_ready and not _player_dead and not _game_over
 
@@ -1064,7 +1150,7 @@ func _remove_active_prop_at(coordinate: Vector2i, cell: Vector2i) -> void:
 	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
 		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
 			_map_system.mark_chunk_dirty(Vector2i(cx, cy))
-	contacts.queue_redraw()
+	chunk_view.contact_layer.queue_redraw()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
 
@@ -1306,9 +1392,11 @@ func _save_power_state() -> void:
 func _save_map_state() -> void:
 	if not _can_write_live_state():
 		return
+	var started := Time.get_ticks_usec()
 	_map_save_timer = -1.0
 	if _save.write_map_state(_map_system.serialize()) != OK:
 		_hold_for_save_retry()
+	_peak_map_save = maxi(_peak_map_save, Time.get_ticks_usec() - started)
 
 
 func _save_production_stats() -> void:
@@ -1398,6 +1486,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	_stream_worker.stop()
 	var tree := get_tree()
 	if tree != null:
 		tree.paused = false
@@ -1470,7 +1559,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		if full_map_overlay.visible:
-			full_map_overlay.hide()
+			_close_full_map()
 			get_viewport().set_input_as_handled()
 			return
 		if craft_panel.visible:
@@ -1502,6 +1591,8 @@ func _open_pause_menu() -> void:
 	_mining_system.cancel_input()
 	_q_held = false
 	hover_tooltip.clear_hover()
+	world_audio.stop_walking()
+	MusicManager.fade_out_for_overlay()
 	var title_name := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
 	var detail := "种子 %d · 第 %d 天 %s" % [seed_value, _day_night.day_count, _day_night.format_clock()]
 	pause_menu.open_menu(title_name, detail)
@@ -1512,8 +1603,12 @@ func _resume_from_pause() -> void:
 	if not _save_write_error.is_empty():
 		pause_menu.show_status("请先重试保存。\n%s" % _save_write_error, true)
 		return
+	# 暂停期间没有渲染世界帧，恢复时重新取样，避免把停留菜单的时间记为卡顿。
+	_last_frame_usec = 0
 	pause_menu.close_menu()
 	get_tree().paused = false
+	if not full_map_overlay.visible:
+		MusicManager.release_overlay_mute()
 
 
 func _on_pause_save_pressed() -> void:
@@ -1547,9 +1642,11 @@ func _on_pause_exit_pressed() -> void:
 	if not _prepare_world_exit():
 		return
 	_exiting_world = true
+	MusicManager.fade_out_for_transition()
 	var error := get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
 	if error != OK:
 		_exiting_world = false
+		MusicManager.enter_world()
 		pause_menu.show_status("无法返回开始界面（%s）" % error_string(error), true)
 
 
@@ -1648,13 +1745,13 @@ func get_natural_cell(world_cell: Vector2i) -> Dictionary:
 		result["footprint"] = Rect2i(world_cell, Vector2i.ONE)
 	elif occupant != null and not Generator.SPAWN_CLEAR.intersects(occupant.cells):
 		var root := occupant.cells.position
-		var owner := data
+		var owner_chunk := data
 		if not Rect2i(data.origin, Vector2i.ONE * Generator.SIDE).has_point(root):
-			owner = _cached_or_saved_chunk(Generator.cell_to_chunk(root))
-			if owner == null and _save.last_code != OK:
+			owner_chunk = _cached_or_saved_chunk(Generator.cell_to_chunk(root))
+			if owner_chunk == null and _save.last_code != OK:
 				push_error(_save.last_error)
 				return {}
-		if owner == null or not owner.removed_nature.has(_local_index(root - owner.origin)):
+		if owner_chunk == null or not owner_chunk.removed_nature.has(_local_index(root - owner_chunk.origin)):
 			result["kind"] = WorldVisuals.kind_name(occupant.kind)
 			result["solid"] = occupant.is_solid()
 			result["footprint"] = occupant.cells
@@ -1755,7 +1852,8 @@ func _refresh_streaming_windows(force_data_center: bool = false) -> void:
 		maxf(absf(shadow_slant), 0.58), maxf(shadow_length * _projection.y_scale, 0.30)) * _tree_extent.y
 	var tree_reach := Vector2(_tree_extent.x * 0.5 + shadow_reach.x, maxf(_tree_extent.y, shadow_reach.y))
 	var view_padding := (tree_reach + Vector2.ONE * VIEW_FOLLOW_MARGIN).max(Vector2.ONE * (VIEW_MARGIN_PX + art_margin))
-	var need := (flat_half_view + view_padding) / chunk_extent
+	# 玩家可能位于当前所在区块边缘，追加 0.5 区块偏心补偿，避免某侧预载余量缩水导致露边。
+	var need := (flat_half_view + view_padding) / chunk_extent + Vector2(0.5, 0.5)
 	var cull_padding := flat_half_view - half_view + Vector2.ONE * art_margin
 	_refresh_perspective_bounds(cull_padding)
 	var radius := Vector2i(
@@ -1764,36 +1862,43 @@ func _refresh_streaming_windows(force_data_center: bool = false) -> void:
 	var window := Rect2i(_player_chunk - radius, radius * 2 + Vector2i.ONE)
 	var data_window_moved := _refresh_data_window(window, force_data_center)
 	var view_window_moved := window != _view_window
-	# 远处仍在补齐时玩家也能走动。移动后优先加载新近场中的缺失数据，后续按原预算逐帧处理。
-	if data_window_moved or (view_window_moved and not _data_queue.is_empty()):
-		_data_queue = _farthest_first(_data_window, _data, window)
 	if not view_window_moved and not data_window_moved:
 		return
 	_view_window = window
-	_update_contact_bounds()
-	# 多留一圈已经实例化的区块，同时用数据窗口裁剪，保证每个保留场景仍有对应数据。
 	var retained := _view_window.grow(VIEW_RETENTION_CHUNKS).intersection(_data_window)
-	for coordinate in _active.keys():
+	if _mount != null and not _view_window.has_point(_mount_coord):
+		_cancel_mount()
+	_retire_queue.clear()
+	for coordinate: Vector2i in _active:
 		if not retained.has_point(coordinate):
-			_remove_view(coordinate)
-	_view_queue = _farthest_first(_view_window, _active)
+			_retire_queue.append(coordinate)
+	# 仅重排还缺少的数据，屏内优先，外围按距玩家的圈数排列。
+	if data_window_moved or not _data_queue.is_empty():
+		_data_queue = _farthest_first(_data_window, _data, window)
+	_view_queue = _farthest_first(_view_window, _active, _screen_chunk_rect())
+	if _mount != null:
+		_view_queue.erase(_mount_coord)
 
 
 func _farthest_first(window: Rect2i, existing: Dictionary, priority_window: Rect2i = Rect2i()) -> Array[Vector2i]:
-	# 只收集缺失区块后再排序，避免在 23×23 窗口上反复排序已经存在的 500 多个区块。
-	# 队列从尾部弹出。场景优先区放在后面，每组内部再按到玩家的距离从远到近排序。
-	var result: Array[Vector2i] = []
+	# 数据窗口可能尚未重定中心，玩家到窗口最远一角最多相距 DATA_SIDE - 1。
+	# 直接按距离入桶，免去跨区时对几百个坐标反复调用 GDScript 比较器。
+	var buckets: Array[Array] = []
+	for i in range(DATA_SIDE * 2):
+		buckets.append([])
 	for y in range(window.position.y, window.end.y):
 		for x in range(window.position.x, window.end.x):
 			var coordinate := Vector2i(x, y)
-			if not existing.has(coordinate):
-				result.append(coordinate)
-	result.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var a_near := priority_window.has_point(a)
-		var b_near := priority_window.has_point(b)
-		if a_near != b_near:
-			return b_near
-		return _ring(a - _player_chunk) > _ring(b - _player_chunk))
+			if existing.has(coordinate):
+				continue
+			var rank := _ring(coordinate - _player_chunk)
+			if not priority_window.has_point(coordinate):
+				rank += DATA_SIDE
+			buckets[rank].append(coordinate)
+	var result: Array[Vector2i] = []
+	for i in range(buckets.size() - 1, -1, -1):
+		for coord: Vector2i in buckets[i]:
+			result.append(coord)
 	return result
 
 
@@ -1801,23 +1906,183 @@ func _ring(delta: Vector2i) -> int:
 	return maxi(absi(delta.x), absi(delta.y))
 
 
+## 物理帧只更新待办清单。这里按期限接收纯数据，分批建立场景并回收旧块。
+## 每一段均允许先完成一个最小单位，避免低帧率设备永远卡在队首。
+func _advance_streaming() -> bool:
+	var start := Time.get_ticks_usec()
+	var deadline := start + data_budget_usec
+	if _background_ready:
+		if not _accept_stream_results(deadline):
+			return false
+
+	var now := Time.get_ticks_usec()
+	if now < deadline and (not _retired_data.is_empty() or not _retire_queue.is_empty()):
+		for i in range(mini(data_chunks_per_frame, _retired_data.size())):
+			_retired_data.pop_back()
+			if Time.get_ticks_usec() >= deadline:
+				break
+		_peak_retire = maxi(_peak_retire, Time.get_ticks_usec() - now)
+	var mount_pending := _mount != null or not _view_queue.is_empty()
+	var reserve_for_mount := _movement_ready and mount_pending and _retired_view_last_frame
+	_retired_view_last_frame = false
+	if not reserve_for_mount and not _retire_queue.is_empty() and Time.get_ticks_usec() < deadline:
+		# 不在跨区块的物理帧中成排销毁节点。掉头时清单会按新窗口重算。
+		var old: Vector2i = _retire_queue.pop_back()
+		if _active.has(old):
+			_remove_view(old)
+			_retired_view_last_frame = true
+		_peak_retire = maxi(_peak_retire, Time.get_ticks_usec() - now)
+	now = Time.get_ticks_usec()
+	if now < deadline and mount_pending and not (_movement_ready and _retired_view_last_frame):
+		var mount_until := mini(deadline, now + mount_budget_usec) if _movement_ready else deadline
+		_advance_mounts(mount_until)
+		_peak_mount = maxi(_peak_mount, Time.get_ticks_usec() - now)
+	# 先用就绪数据挂载，再启动同步回退，避免单次生成超时导致开局一直等完 529 块。
+	if not _background_ready and Time.get_ticks_usec() < deadline:
+		for i in range(data_chunks_per_frame):
+			if _data_queue.is_empty():
+				break
+			var coord: Vector2i = _data_queue.back()
+			if not _data.has(coord) and not _load_streaming_chunk(coord):
+				return false
+			_data_queue.pop_back()
+			if Time.get_ticks_usec() >= deadline:
+				break
+	if _movement_ready and _map_system.has_pending_bake() and Time.get_ticks_usec() < deadline:
+		_advance_map_bake()
+	if _background_ready:
+		_feed_stream_worker()
+	_peak_stream = maxi(_peak_stream, Time.get_ticks_usec() - start)
+	return true
+
+
+## 主线程不等待后台。最多预投两帧的数据量，跨窗口时旧任务不会长时间占据队首。
+func _feed_stream_worker() -> void:
+	while _stream_worker.count() < data_chunks_per_frame * 2 and not _data_queue.is_empty():
+		var coord: Vector2i = _data_queue.pop_back()
+		if not _data.has(coord) and not _stream_worker.has(coord):
+			_stream_worker.submit(coord)
+
+
+func _accept_stream_results(deadline: int) -> bool:
+	for i in range(data_chunks_per_frame):
+		var job := _stream_worker.take_ready()
+		if job == null:
+			break
+		_peak_worker = maxi(_peak_worker, job.elapsed_usec)
+		var coord := job.coord
+		var needed := _data_window.has_point(coord) and not _data.has(coord)
+		# 同格写盘、传送和回头都可能使旧读失效。地图专用副本不能绕过旧档补石流程。
+		if job.cancelled or job.for_map:
+			if needed and not _data_queue.has(coord):
+				_data_queue.append(coord)
+			if job.for_map and not job.cancelled and not needed and not _data.has(coord):
+				if job.code != OK:
+					push_warning(job.message)
+				_map_system.finish_bake(coord, job.data)
+		elif needed:
+			if job.code != OK:
+				_save.last_code = job.code
+				_save.last_error = job.message
+				_stop_for_storage_error()
+				return false
+			if not _commit_stream_data(coord, job.data, job.generated, job.retrofit):
+				_data_queue.append(coord)
+				return false
+		if Time.get_ticks_usec() >= deadline:
+			break
+	return true
+
+
+## 历史地图每次只补一张缩略图。窗口内复用同一份数据，窗口外只借用后台结果，不污染世界缓存。
+func _advance_map_bake() -> void:
+	var coord := _map_system.next_bake_coord()
+	if _data.has(coord):
+		_map_system.finish_bake(coord, _data[coord])
+	elif not _data_window.has_point(coord):
+		if _background_ready:
+			if _stream_worker.count() < data_chunks_per_frame * 2:
+				_stream_worker.submit(coord, true)
+		else:
+			var data := _save.read_chunk(coord)
+			if data == null and _save.last_code == OK:
+				data = _generator.generate_chunk(coord)
+			_map_system.finish_bake(coord, data)
+
+
+## 视野内优先。已经开始的区块可跨帧续装，未挂载完整前不会放行边界碰撞。
+func _advance_mounts(deadline: int) -> void:
+	var screen := _screen_chunk_rect()
+	# 出生时仍按原上限准备画面；平时只推进一个区块，避免一次提交两套地表和碰撞。
+	var limit := 1 if _movement_ready else view_chunks_per_frame
+	for i in range(limit):
+		if _mount == null:
+			var selected := -1
+			for j in range(_view_queue.size() - 1, -1, -1):
+				var coord := _view_queue[j]
+				if not _data.has(coord) or _active.has(coord):
+					continue
+				if selected == -1:
+					selected = j
+				if screen.has_point(coord):
+					selected = j
+					break
+			if selected == -1:
+				return
+			var next := _view_queue[selected]
+			_view_queue.remove_at(selected)
+			var started := Time.get_ticks_usec()
+			_begin_mount(next, _data[next])
+			_peak_ground = maxi(_peak_ground, Time.get_ticks_usec() - started)
+			# 地表贴图上传与大量精灵进入 Y 排序不要挤在同一帧。
+			if _movement_ready or Time.get_ticks_usec() >= deadline:
+				return
+		if not _continue_mount(deadline) or Time.get_ticks_usec() >= deadline:
+			return
+
+
+## 真实帧间隔与脚本执行耗时分开计时。只每秒刷新一次数值，避免调试文字本身造成重复布局。
+func _sample_streaming() -> void:
+	var now := Time.get_ticks_usec()
+	_peak_contacts = maxi(_peak_contacts, _contact_draw_usec)
+	_contact_draw_usec = 0
+	if _last_frame_usec > 0:
+		_peak_frame = maxi(_peak_frame, now - _last_frame_usec)
+	_last_frame_usec = now
+	if _sample_start == 0:
+		_sample_start = now
+	if now - _sample_start < 1000000:
+		return
+	_timing_text = "峰值 ms  帧 %.1f  后台/块 %.1f  主流送 %.1f  装 %.1f  卸 %.1f  跨区 %.1f  边界 %.1f  探索 %.1f  地图存盘 %.1f" % [
+		_peak_frame * 0.001, _peak_worker * 0.001, _peak_stream * 0.001, _peak_mount * 0.001,
+		_peak_retire * 0.001, _peak_window * 0.001, _peak_boundary * 0.001, _peak_map * 0.001, _peak_map_save * 0.001]
+	_timing_text += "\n地表 %.2f  物件 %.2f  完成挂载 %.2f  接触阴影 %.2f" % [
+		_peak_ground * 0.001, _peak_objects * 0.001, _peak_publish * 0.001, _peak_contacts * 0.001]
+	_peak_ground = 0
+	_peak_objects = 0
+	_peak_publish = 0
+	_sample_start = now
+	_peak_frame = 0
+	_peak_worker = 0
+	_peak_stream = 0
+	_peak_mount = 0
+	_peak_contacts = 0
+	_peak_retire = 0
+	_peak_window = 0
+	_peak_map = 0
+	_peak_map_save = 0
+	_peak_boundary = 0
+
+
 func _process(delta: float) -> void:
+	_sample_streaming()
 	_update_camera()
 	if not _storage_error.is_empty():
 		_update_atmosphere()
 		_update_hud()
 		return
-	var deadline := Time.get_ticks_usec() + data_budget_usec
-	for i in range(data_chunks_per_frame):
-		if _data_queue.is_empty() or (i > 0 and Time.get_ticks_usec() >= deadline):
-			break
-		var coordinate: Vector2i = _data_queue.pop_back()
-		if _data.has(coordinate):
-			continue
-		if not _load_streaming_chunk(coordinate):
-			# 磁盘写入恢复后，从原本排在最前面的区块继续，避免出现永久加载空洞。
-			_data_queue.append(coordinate)
-			return
+	if not _advance_streaming():
+		return
 	if not _power_system.is_restore_complete():
 		# 使用已有的分帧块数，直接复用在内存中的区块。远处只读数据，不创建场景节点。
 		if _power_system.advance_restore(data_chunks_per_frame, _get_data_chunk, _build_system.find_power_roots) != OK:
@@ -1828,14 +2093,6 @@ func _process(delta: float) -> void:
 			return
 		if get_tree().paused:
 			return
-	for i in range(view_chunks_per_frame):
-		if _view_queue.is_empty():
-			break
-		var coordinate: Vector2i = _view_queue.back()
-		if not _data.has(coordinate):
-			break
-		_view_queue.pop_back()
-		_add_view(coordinate, _data[coordinate])
 	_update_streaming_boundary()
 	if not _movement_ready and _spawn_area_ready():
 		_movement_ready = true
@@ -1848,6 +2105,9 @@ func _process(delta: float) -> void:
 	_collect_player_drops()
 	if _power_system.is_restore_complete():
 		_power_system.advance(delta)
+		# 即使没有工厂，开采器等用电设备的地线也要跟随相机投影和区块加载。
+		if _power_system.has_supply_wires():
+			factory_ground_wires.queue_redraw()
 		_farming_system.advance(delta)
 		_factory_system.advance(delta)
 		_factory_system.advance_turret_combat(
@@ -1866,6 +2126,8 @@ func _process(delta: float) -> void:
 			if _respawn_timer <= 0.0:
 				_respawn_player_at_main_base()
 		var player_vulnerable := _movement_ready and not _player_dead and _respawn_invuln_timer <= 0.0
+		# 直接读取 Player 的生效配置，避免 Inspector 调速后仍使用旧值或重复计算纵向投影。
+		_enemy_system.shadow_move_speed = player.move_speed * shadow_speed_multiplier
 		_enemy_system.advance(delta, _day_night.day_count, _day_night.time_hours, _player_ground_pos(), player_vulnerable)
 	if _game_over:
 		return
@@ -1874,9 +2136,11 @@ func _process(delta: float) -> void:
 	if alert_vignette != null:
 		alert_vignette.advance(delta)
 	if snow_weather != null and _generator != null and player != null and camera != null:
-		var snow_w := _generator.biome_weights_at(world_cell_at_view(player.position)).b
+		var player_cell: Vector2i = world_cell_at_view(player.position)
+		var snow_w := _generator.biome_weights_at(player_cell).b
 		var view_ext := Vector2(get_viewport_rect().size) / camera.zoom
 		snow_weather.advance(delta, camera.get_screen_center_position(), view_ext, snow_w)
+		MusicManager.update_world_context(_generator.biome_id_at(player_cell), _day_night.is_daytime())
 	if _combat_save_timer >= 0.0:
 		_combat_save_timer -= delta
 		if _combat_save_timer <= 0.0:
@@ -1913,8 +2177,9 @@ func _process(delta: float) -> void:
 		_last_pad_preview = pad_preview
 		factory_lines.queue_redraw()
 	_process_q_drop_repeat(delta)
+	var map_started := Time.get_ticks_usec()
 	_update_map_exploration()
-	_map_system.process_bake_budget(8)
+	_peak_map = maxi(_peak_map, Time.get_ticks_usec() - map_started)
 	if _map_system.pop_save_dirty() and _map_save_timer < 0.0:
 		_map_save_timer = MAP_SAVE_DEBOUNCE
 	if _map_save_timer >= 0.0:
@@ -1988,11 +2253,21 @@ func _open_full_map() -> void:
 	full_map_overlay.show()
 	full_map_canvas.center_on_player()
 	_refresh_full_map_status("")
+	world_audio.stop_walking()
+	MusicManager.fade_out_for_overlay()
+
+
+func _close_full_map() -> void:
+	if not full_map_overlay.visible:
+		return
+	full_map_overlay.hide()
+	if not pause_menu.visible and not _game_over and not _exiting_world:
+		MusicManager.release_overlay_mute()
 
 
 func _toggle_full_map() -> void:
 	if full_map_overlay.visible:
-		full_map_overlay.hide()
+		_close_full_map()
 	else:
 		_open_full_map()
 
@@ -2040,13 +2315,13 @@ func _update_map_exploration() -> void:
 	if vis_rect.size.x <= 0.0 or vis_rect.size.y <= 0.0:
 		return
 	var tl := world_cell_at_screen(vis_rect.position)
-	var tr := world_cell_at_screen(Vector2(vis_rect.end.x, vis_rect.position.y))
+	var top_right := world_cell_at_screen(Vector2(vis_rect.end.x, vis_rect.position.y))
 	var bl := world_cell_at_screen(Vector2(vis_rect.position.x, vis_rect.end.y))
 	var br := world_cell_at_screen(vis_rect.end)
-	var min_x := mini(mini(tl.x, tr.x), mini(bl.x, br.x))
-	var min_y := mini(mini(tl.y, tr.y), mini(bl.y, br.y))
-	var max_x := maxi(maxi(tl.x, tr.x), maxi(bl.x, br.x))
-	var max_y := maxi(maxi(tl.y, tr.y), maxi(bl.y, br.y))
+	var min_x := mini(mini(tl.x, top_right.x), mini(bl.x, br.x))
+	var min_y := mini(mini(tl.y, top_right.y), mini(bl.y, br.y))
+	var max_x := maxi(maxi(tl.x, top_right.x), maxi(bl.x, br.x))
+	var max_y := maxi(maxi(tl.y, top_right.y), maxi(bl.y, br.y))
 	var margin := maxi(0, map_explore_margin_cells)
 	var reveal_rect := Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1).grow(margin)
 	if reveal_rect == _last_explore_rect:
@@ -2088,12 +2363,13 @@ func teleport_to_base(base_info: Dictionary) -> void:
 		_evict_out_of_window_data()
 		return
 
-	full_map_overlay.hide()
+	_close_full_map()
 	craft_panel.hide()
 	hover_tooltip.clear_hover()
 	_mining_system.cancel_input()
 	_q_held = false
 
+	_cancel_mount()
 	_origin_chunk = dest_chunk
 	_player_chunk = dest_chunk
 	_view_window = Rect2i()
@@ -2135,30 +2411,35 @@ func _preload_teleport_neighborhood(center_chunk: Vector2i) -> bool:
 	return true
 
 
+## 传送、复活和无后台线程的回退路径仍需在返回前确认落点安全。
 func _load_streaming_chunk(coordinate: Vector2i) -> bool:
-	# 只有确认从未存过的区块才生成。首次落盘后才加入缓存，读档错误走暂停逻辑。
 	var data := _save.read_chunk(coordinate)
 	if _save.last_code != OK:
 		_stop_for_storage_error()
 		return false
-	if data != null:
-		if not data.rocks_initialized:
-			# 旧地形、建设字段、已破坏记录以原档为准。补石结果写盘成功后才进入运行时。
-			_generator.place_rocks(data)
-			if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
-				_hold_for_save_retry()
-				return false
-			_retrofitted_chunks += 1
-		_saved_loads += 1
-	else:
+	var generated := data == null
+	var retrofit := not generated and not data.rocks_initialized
+	if generated:
 		data = _generator.generate_chunk(coordinate)
-		if eager_save_untouched_chunks:
-			if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
-				_hold_for_save_retry()
-				return false
+	elif retrofit:
+		_generator.place_rocks(data)
+	return _commit_stream_data(coordinate, data, generated, retrofit)
+
+
+## 新块按配置选择落盘，旧档补石必须先落盘。后台和同步路径只在这里发布到主缓存。
+func _commit_stream_data(coordinate: Vector2i, data: Generator.Chunk, generated: bool, retrofit: bool) -> bool:
+	if retrofit or (generated and eager_save_untouched_chunks):
+		if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
+			_hold_for_save_retry()
+			return false
+	if generated:
 		_new_chunks += 1
+	else:
+		_saved_loads += 1
+		if retrofit:
+			_retrofitted_chunks += 1
 	_data[coordinate] = data
-	_factory_system.invalidate_wire_paths()
+	_factory_system.on_chunk_available(data.origin)
 	return true
 
 
@@ -2187,13 +2468,18 @@ func _physics_process(delta: float) -> void:
 		_refresh_streaming_windows()
 	var coordinate := Generator.cell_to_chunk(world_cell_at_view(player.position))
 	if coordinate != _player_chunk:
+		var window_start := Time.get_ticks_usec()
 		_player_chunk = coordinate
 		if _ring(coordinate - _origin_chunk) >= rebase_distance_chunks:
 			_shift_origin(coordinate)
 		_refresh_streaming_windows()
+		_peak_window = maxi(_peak_window, Time.get_ticks_usec() - window_start)
+	_build_system.refresh_crystal_collisions()
 	# 物理帧里的景深切换、原点迁移和旧实例回收也会改变边界，须在下一次角色移动前更新。
 	_update_streaming_boundary()
 	_collect_player_drops()
+	var is_walking: bool = _movement_ready and not _player_dead and not _game_over and not get_tree().paused and not full_map_overlay.visible and player.is_moving()
+	world_audio.set_walking(is_walking)
 	_camera_previous = _camera_current
 	var weight := 1.0 - exp(-player.camera_follow_speed * delta)
 	_camera_current = _camera_current.lerp(player.position + _camera_framing, weight)
@@ -2237,7 +2523,10 @@ func _apply_depth_materials() -> void:
 		projected_contact.append(_projection.ground_to_view(point))
 	contact.polygon = projected_contact
 	contacts.visible = depth_enabled
-	contacts.queue_redraw()
+	# 景深切换会改变地面纵向压缩；重新启用时才需要按新比例重建脚下椭圆。
+	if depth_enabled:
+		for view: ChunkView in _active.values():
+			view.contact_layer.queue_redraw()
 
 
 func _update_camera() -> void:
@@ -2283,6 +2572,10 @@ func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 		sample["haze_color_shader"] = base_haze.lerp(biome_haze, day_factor)
 	_current_lighting = sample
 	_visuals.apply_time_lighting(sample, force_shadow_refresh)
+	# 共用材质接收昼夜透明度，三圈椭圆的相对透明度保存在顶点中，不随太阳方向反复重绘。
+	if not is_equal_approx(_last_contact_opacity, _visuals.contact_shadow_opacity):
+		_last_contact_opacity = _visuals.contact_shadow_opacity
+		(contacts.material as ShaderMaterial).set_shader_parameter("shadow_opacity", _last_contact_opacity)
 	if world_modulate != null:
 		world_modulate.color = sample["ambient_light"]
 
@@ -2311,8 +2604,6 @@ func _apply_day_night_lighting(force_shadow_refresh: bool) -> void:
 			else:
 				_player_shadow.transform = Transform2D(Vector2(0.90, 0.0), Vector2(-0.58, -0.30), Vector2.ZERO) * player_sprite.transform
 			_player_shadow.reset_physics_interpolation()
-		if contacts != null:
-			contacts.queue_redraw()
 
 	var glow := float(sample["night_glow"])
 	_update_night_point_lights(glow)
@@ -2508,8 +2799,14 @@ func _sync_player_shadow() -> void:
 
 func _reposition_scene() -> void:
 	world_audio.stop_all()
+	if _mount != null:
+		_project_ground(_mount.terrain, _mount_coord * Generator.SIDE)
+		for prop: WorldVisuals.PropView in _mount.props.values():
+			_visuals.project_prop(prop, _local_ground(prop.placement.cells.position), _projection)
+			_set_prop_bounds(prop)
 	for coordinate in _active:
 		_project_ground(_active[coordinate].terrain, coordinate * Generator.SIDE)
+		_position_chunk_contacts(_active[coordinate])
 	for chunk_view: ChunkView in _active.values():
 		for view: WorldVisuals.PropView in chunk_view.props.values():
 			_visuals.project_prop(view, _local_ground(view.placement.cells.position), _projection)
@@ -2519,9 +2816,7 @@ func _reposition_scene() -> void:
 	_mining_system.reposition_all()
 	_enemy_system.reposition_all()
 	_position_base()
-	_update_contact_bounds()
 	_boundary_dirty = true
-	contacts.queue_redraw()
 	logistics_lines.queue_redraw()
 	factory_ground_wires.queue_redraw()
 	factory_lines.queue_redraw()
@@ -2545,6 +2840,7 @@ func _refresh_perspective_bounds(padding: Vector2) -> void:
 	# Godot 的 CPU 裁剪看不到顶点着色器的位移。这些范围只是预留绘制裁剪余量。
 	for view: ChunkView in _active.values():
 		WorldProjection.set_visual_bounds(view.terrain, Rect2(Vector2.ZERO, view.terrain.size), padding)
+		_position_chunk_contacts(view)
 		for prop: WorldVisuals.PropView in view.props.values():
 			_set_prop_bounds(prop)
 	_drop_system.refresh_bounds()
@@ -2556,7 +2852,6 @@ func _refresh_perspective_bounds(padding: Vector2) -> void:
 	WorldProjection.set_visual_bounds(player.held_visual, Rect2(-64.0, -64.0, 128.0, 128.0), padding)
 	WorldProjection.set_visual_bounds(_player_shadow, Rect2(-64.0, -64.0, 128.0, 128.0), padding)
 	WorldProjection.set_visual_bounds(player.get_node("Shadow") as Polygon2D, Rect2(-16.0, -10.0, 32.0, 20.0), padding)
-	_update_contact_bounds()
 
 
 func _set_prop_bounds(prop: WorldVisuals.PropView) -> void:
@@ -2565,20 +2860,34 @@ func _set_prop_bounds(prop: WorldVisuals.PropView) -> void:
 		WorldProjection.set_visual_bounds(prop.shadow, prop.shadow.get_rect(), _perspective_cull_padding)
 
 
-func _update_contact_bounds() -> void:
-	if not _view_window.has_area():
+## 每块独立保留接触阴影的绘制命令。顶点使用区块局部坐标，移动显示原点时只平移图层。
+## 单块变更无需重新遍历所有树石。额外两格覆盖跨界树、工厂和岩石根部偏移。
+func _position_chunk_contacts(view: ChunkView) -> void:
+	var layer := view.contact_layer
+	layer.position = view.terrain.position
+	layer.reset_physics_interpolation()
+	var bounds := Rect2(Vector2.ZERO, view.terrain.size).grow(2.0 * Generator.CELL_SIZE)
+	WorldProjection.set_visual_bounds(layer, bounds, _perspective_cull_padding)
+
+
+func _attach_chunk_contacts(coord: Vector2i, view: ChunkView) -> void:
+	var layer := Node2D.new()
+	layer.use_parent_material = true
+	layer.draw.connect(_draw_chunk_contacts.bind(coord))
+	view.contact_layer = layer
+	contacts.add_child(layer)
+	_position_chunk_contacts(view)
+
+
+func _draw_chunk_contacts(coord: Vector2i) -> void:
+	var view: ChunkView = _active.get(coord)
+	if view == null:
 		return
-	var start := _projection.ground_to_view(_local_ground(_view_window.position * Generator.SIDE))
-	var extent := _projection.ground_to_view(Vector2(_view_window.size) * Generator.PIXELS)
-	WorldProjection.set_visual_bounds(contacts, Rect2(start, extent), _perspective_cull_padding)
-
-
-func _draw_contacts() -> void:
-	var all_solids: Array[WorldVisuals.PropView] = []
-	for chunk_view: ChunkView in _active.values():
-		all_solids.append_array(chunk_view.solid_props)
-	_visuals.draw_contacts(contacts, all_solids, _projection)
-	_build_system.draw_structure_contacts(contacts)
+	var started := Time.get_ticks_usec()
+	_visuals.draw_contacts(view.contact_layer, view.solid_props, _projection, true)
+	_build_system.draw_structure_contacts(view.contact_layer, coord)
+	# draw 在流送函数返回后调用，单独累计同一帧中的多次局部重绘。
+	_contact_draw_usec += Time.get_ticks_usec() - started
 
 
 func _draw_logistics_lines() -> void:
@@ -2586,6 +2895,7 @@ func _draw_logistics_lines() -> void:
 
 
 func _draw_factory_ground_wires() -> void:
+	_power_system.draw_supply_wires(factory_ground_wires)
 	_factory_system.draw_factory_ground_wires(factory_ground_wires)
 
 
@@ -2608,13 +2918,17 @@ func _draw_power_arcs() -> void:
 
 
 func _draw_combat_effects() -> void:
+	# 复用光柱和夜间泛光的灯口坐标。近场只负责显示，离屏时的冷却与命中仍由 EnemySystem 推进。
+	if not _game_over and _spawn_base != null and _spawn_base.beacon.is_visible_in_tree():
+		var emitter := _base_beacon_world_transform() * _base_beacon_emitter_local()
+		_enemy_system.draw_base_pulse(combat_effects, emitter)
 	_enemy_system.draw_combat_effects(combat_effects, _main_base_health, float(maxi(50, main_base_max_health)))
 
 
-## 普通帧和物理帧都可以拾取，只有本次确实插入了物品才发声。一次吸取多件只播放一次。
+## 掉落物自动拾取入栏（按要求去掉捡物品音效，仅保留安静入栏）。
 func _collect_player_drops() -> void:
-	if _can_player_collect_drops() and _drop_system.collect_near(player.position, hotbar.inventory) > 0:
-		world_audio.play_at(WorldAudio.Cue.PICKUP, player.position)
+	if _can_player_collect_drops():
+		_drop_system.collect_near(player.position, hotbar.inventory)
 
 
 ## 工厂系统扣除弹药后从同一回调派发弹道与声效。枪口坐标先由绝对地面换成局部显示坐标。
@@ -2625,6 +2939,9 @@ func _on_turret_shot(from_ground: Vector2, to_ground: Vector2) -> void:
 
 
 func _on_structures_changed(coordinate: Vector2i) -> void:
+	var view: ChunkView = _active.get(coordinate)
+	if view != null:
+		view.contact_layer.queue_redraw()
 	_enemy_system.invalidate_chunk_cache(coordinate)
 	_factory_system.invalidate_wire_paths()
 
@@ -2670,6 +2987,7 @@ func _on_main_base_damaged(damage_amount: float) -> void:
 func _on_player_killed_by_shadow(_killer_ground: Vector2) -> void:
 	if _player_dead or _game_over or _respawn_invuln_timer > 0.0:
 		return
+	# 死亡也走正常关图路径，释放音乐抽选锁；没有打开大地图时不会干扰现有伴奏。
 	_player_dead = true
 	_respawn_timer = maxf(1.0, respawn_delay_seconds)
 	_respawn_blocked_message = ""
@@ -2677,7 +2995,7 @@ func _on_player_killed_by_shadow(_killer_ground: Vector2) -> void:
 	_q_held = false
 	hover_tooltip.clear_hover()
 	craft_panel.hide()
-	full_map_overlay.hide()
+	_close_full_map()
 
 	var drop_cell := world_cell_at_view(player.position)
 	var dropped_any := false
@@ -2741,6 +3059,7 @@ func _respawn_player_at_main_base() -> void:
 	_respawn_invuln_timer = maxf(0.0, respawn_invuln_seconds)
 	if respawn_overlay != null:
 		respawn_overlay.hide()
+	_cancel_mount()
 	_origin_chunk = dest_chunk
 	_player_chunk = dest_chunk
 	_view_window = Rect2i()
@@ -2790,7 +3109,8 @@ func _defer_respawn(message: String) -> void:
 ## 回收窗口外的内存副本，之后重访仍能从存档恢复地形与建设。
 func _evict_out_of_window_data() -> void:
 	for coordinate: Vector2i in _data.keys():
-		if not _data_window.has_point(coordinate):
+		if not _data_window.has_point(coordinate) and not _active.has(coordinate):
+			_retired_data.append(_data[coordinate])
 			_data.erase(coordinate)
 
 
@@ -2817,17 +3137,20 @@ func _trigger_game_over() -> void:
 	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
 	if game_over_menu != null:
 		game_over_menu.open_game_over(world_title, _day_night.day_count, _day_night.format_clock(), _enemies_killed)
+	MusicManager.fade_out_current(2.2)
 	get_tree().paused = true
 
 
 func _on_game_over_reload_pressed() -> void:
 	_exiting_world = true
+	MusicManager.fade_out_for_transition()
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
 func _on_game_over_exit_pressed() -> void:
 	_exiting_world = true
+	MusicManager.fade_out_for_transition()
 	get_tree().paused = false
 	var error := get_tree().change_scene_to_file(MAIN_MENU_SCENE_PATH)
 	if error != OK:
@@ -2836,9 +3159,60 @@ func _on_game_over_exit_pressed() -> void:
 			game_over_menu.open_game_over("无法返回开始界面（%s）" % error_string(error), _day_night.day_count, _day_night.format_clock(), _enemies_killed)
 
 
+## 仅传送和复活使用同步入口。走路时由 _advance_mounts 传入本帧截止时间。
 func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
-	var view := ChunkView.new()
-	view.terrain = _create_ground(coordinate, data)
+	_begin_mount(coordinate, data)
+	_continue_mount(0)
+
+
+## 每次只保留一个在建视图，沿用原树、岩石、草的稳定创建顺序。
+func _begin_mount(coordinate: Vector2i, data: Generator.Chunk) -> void:
+	_mount_coord = coordinate
+	_mount = ChunkView.new()
+	_mount.buffers = GroundBuffers.new() if _ground_pool.is_empty() else _ground_pool.pop_back()
+	_mount.terrain = _create_ground(coordinate, data, _mount.buffers)
+	_mount_index = 0
+	_mount_props.clear()
+	var own_area := Rect2i(data.origin, Vector2i.ONE * Generator.SIDE)
+	for tree in data.trees:
+		if own_area.has_point(tree.cells.position):
+			_mount_props.append(tree)
+	_mount_props.append_array(data.rocks)
+	for y in range(Generator.SIDE):
+		for x in range(Generator.SIDE):
+			if data.grass[y * Generator.SIDE + x] > 0:
+				_mount_props.append(data.natural_at(Vector2i(x, y)))
+
+
+## 预算按物件计数和实际用时双重限制。同步传送与复活传 0，必须一次完成。
+func _mount_objects(coordinate: Vector2i, data: Generator.Chunk, view: ChunkView, deadline: int) -> bool:
+	var limited := _movement_ready and deadline > 0
+	var remaining := mount_items_per_frame if limited else 0
+	while _mount_index < _mount_props.size():
+		var placement := _mount_props[_mount_index]
+		_mount_index += 1
+		if not data.removed_nature.has(_local_index(placement.cells.position - data.origin)):
+			_add_prop(view, placement, data)
+			if limited:
+				remaining -= 1
+				if remaining == 0:
+					return false
+		if deadline > 0 and Time.get_ticks_usec() >= deadline:
+			return false
+
+	return _build_system.activate_chunk_structures(coordinate, data, deadline, remaining)
+
+
+func _continue_mount(deadline: int) -> bool:
+	var coordinate := _mount_coord
+	var view := _mount
+	var started := Time.get_ticks_usec()
+	var complete := _mount_objects(coordinate, _data[coordinate], view, deadline)
+	var finished := Time.get_ticks_usec()
+	_peak_objects = maxi(_peak_objects, finished - started)
+	if not complete:
+		return false
+	# 只有自然物、矿点和建筑都完成后才发布。临时边界在本帧结束前继续拦住未完成区块。
 	var base_footprint := Generator.spawn_base_at(coordinate)
 	if base_footprint.has_area():
 		var make_sprite := func(texture: Texture2D) -> Sprite2D:
@@ -2846,41 +3220,67 @@ func _add_view(coordinate: Vector2i, data: Generator.Chunk) -> void:
 		_spawn_base = SpawnBase.new(base_footprint, Generator.BASE_PILLAR_CELLS, Generator.CELL_SIZE, make_sprite)
 		objects.add_child(_spawn_base)
 		_position_base()
-	var own_area := Rect2i(data.origin, Vector2i.ONE * Generator.SIDE)
-	for tree in data.trees:
-		var root := tree.cells.position
-		if own_area.has_point(root) and not data.removed_nature.has(_local_index(root - data.origin)):
-			_add_prop(view, tree)
-	for rock in data.rocks:
-		if not data.removed_nature.has(_local_index(rock.cells.position - data.origin)):
-			_add_prop(view, rock)
-	for y in range(Generator.SIDE):
-		for x in range(Generator.SIDE):
-			var index := y * Generator.SIDE + x
-			if data.grass[index] > 0 and not data.removed_nature.has(index):
-				_add_prop(view, data.natural_at(Vector2i(x, y)))
-	# 地面和碰撞都已放入场景，现在才发布该区块可用。
 	_active[coordinate] = view
-	_build_system.activate_chunk_structures(coordinate, data)
+	_attach_chunk_contacts(coordinate, view)
 	for view_item: BuildSystem.StructureView in _build_system.get_chunk_structures(coordinate):
 		_mining_system.sync_structure_wear_on_load(view_item)
 	_drop_system.on_chunk_activated(coordinate, Generator.SIDE)
+	_mount = null
+	_mount_props.clear()
 	_boundary_dirty = true
-	contacts.queue_redraw()
+	_peak_publish = maxi(_peak_publish, Time.get_ticks_usec() - finished)
+	return true
+
+
+## 在建区块尚未发布基地和掉落精灵。已创建的部分建筑按正常离屏流程回收，保留远处生产。
+func _cancel_mount() -> void:
+	if _mount == null:
+		return
+	_release_view_nodes(_mount_coord, _mount)
+	_mount = null
+	_mount_props.clear()
+
+
+## 计算当前相机实际可见视口覆盖到的区块包围矩形，并与 _view_window 求交用于屏内优先级补齐。
+func _screen_chunk_rect() -> Rect2i:
+	if camera == null or not _view_window.has_area():
+		return Rect2i()
+	var center := camera.get_screen_center_position()
+	var half_view := get_viewport_rect().size / Vector2(maxf(camera.zoom.x, 0.1), maxf(camera.zoom.y, 0.1)) * 0.5
+	var tl_cell := world_cell_at_view(_projection.unproject_drawn(center - half_view))
+	var tr_cell := world_cell_at_view(_projection.unproject_drawn(Vector2(center.x + half_view.x, center.y - half_view.y)))
+	var bl_cell := world_cell_at_view(_projection.unproject_drawn(Vector2(center.x - half_view.x, center.y + half_view.y)))
+	var br_cell := world_cell_at_view(_projection.unproject_drawn(center + half_view))
+	var min_c := Generator.cell_to_chunk(Vector2i(
+		mini(mini(tl_cell.x, tr_cell.x), mini(bl_cell.x, br_cell.x)),
+		mini(mini(tl_cell.y, tr_cell.y), mini(bl_cell.y, br_cell.y))
+	))
+	var max_c := Generator.cell_to_chunk(Vector2i(
+		maxi(maxi(tl_cell.x, tr_cell.x), maxi(bl_cell.x, br_cell.x)),
+		maxi(maxi(tl_cell.y, tr_cell.y), maxi(bl_cell.y, br_cell.y))
+	))
+	return Rect2i(min_c, max_c - min_c + Vector2i.ONE).intersection(_view_window)
 
 
 func _spawn_area_ready() -> bool:
-	# 起步前只检查出生点周围一圈，覆盖默认初始视野并确保出生区块的树碰撞到齐。
+	# 起步前除出生点周围一圈外，同时确认当前屏幕可见区块均已挂载，避免刚进存档边缘露空。
 	for y in range(-SPAWN_READY_RADIUS, SPAWN_READY_RADIUS + 1):
 		for x in range(-SPAWN_READY_RADIUS, SPAWN_READY_RADIUS + 1):
 			if not _active.has(_player_chunk + Vector2i(x, y)):
 				return false
+	var screen_rect := _screen_chunk_rect()
+	if screen_rect.has_area():
+		for sy in range(screen_rect.position.y, screen_rect.end.y):
+			for sx in range(screen_rect.position.x, screen_rect.end.x):
+				if not _active.has(Vector2i(sx, sy)):
+					return false
 	return true
 
 
 func _update_streaming_boundary() -> void:
 	if not _boundary_dirty:
 		return
+	var started := Time.get_ticks_usec()
 	_boundary_dirty = false
 	var walkable: Dictionary[Vector2i, bool] = {}
 	for coordinate in _active:
@@ -2917,13 +3317,14 @@ func _update_streaming_boundary() -> void:
 	else:
 		_boundary_shape.segments = segments
 		streaming_edges.shape = _boundary_shape
+	_peak_boundary = maxi(_peak_boundary, Time.get_ticks_usec() - started)
 
 
-func _add_prop(view: ChunkView, placement: Layout.Placement) -> void:
+func _add_prop(view: ChunkView, placement: Layout.Placement, data: Generator.Chunk) -> void:
 	# 既有存档的植物可能压到新基地。只在展示和碰撞层让出保护区，原区块数据仍保留。
 	if Generator.SPAWN_CLEAR.intersects(placement.cells):
 		return
-	var biome_id := _generator.biome_id_at(placement.cells.position) if _generator != null else Generator.BiomeId.FOREST
+	var biome_id := Generator.dominant_biome_from_weights(_generator.cell_weights_at(placement.cells.position, data))
 	var prop := _visuals.create_prop(placement, objects, shadows, _perspective_rate(), biome_id)
 	view.props[placement.cells.position] = prop
 	if prop.collider != null:
@@ -2942,14 +3343,20 @@ func _active_prop_at(cell: Vector2i) -> WorldVisuals.PropView:
 	var placement := chunk.natural_at(cell - chunk.origin)
 	if placement == null:
 		return null
+	# 地表草和水晶可能共格。悬停、调试文字和镐击都优先选择实体水晶，
+	# 水晶移除后露出原草丛，不额外更改该格的植被存档。
+	if placement.kind == Layout.Kind.GRASS:
+		var deposit := _build_system.get_deposit_view(cell)
+		if deposit != null and deposit.kind == Generator.DepositKind.BLUE_CRYSTAL:
+			return null
 	# 大树根部跨区块时，四格均从左上格所在区块取同一个物件。
 	var root := placement.cells.position
 	return _active_chunk_prop(root)
 
 
 func _active_chunk_prop(root: Vector2i) -> WorldVisuals.PropView:
-	var owner: ChunkView = _active.get(Generator.cell_to_chunk(root))
-	return owner.props.get(root) if owner != null else null
+	var owner_view: ChunkView = _active.get(Generator.cell_to_chunk(root))
+	return owner_view.props.get(root) if owner_view != null else null
 
 
 func _commit_natural_removal(prop: WorldVisuals.PropView) -> bool:
@@ -2974,17 +3381,18 @@ func _commit_natural_removal(prop: WorldVisuals.PropView) -> bool:
 	for cy in range(Generator.cell_to_chunk(fp.position).y, Generator.cell_to_chunk(fp.end - Vector2i.ONE).y + 1):
 		for cx in range(Generator.cell_to_chunk(fp.position).x, Generator.cell_to_chunk(fp.end - Vector2i.ONE).x + 1):
 			_map_system.mark_chunk_dirty(Vector2i(cx, cy))
-	contacts.queue_redraw()
+	chunk_view.contact_layer.queue_redraw()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
 	return true
 
 
-func _create_ground(coordinate: Vector2i, data: Generator.Chunk) -> ColorRect:
+func _create_ground(coordinate: Vector2i, data: Generator.Chunk, buffers: GroundBuffers) -> ColorRect:
 	var rect := ColorRect.new()
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var terrain_material := ShaderMaterial.new()
-	terrain_material.shader = CHUNK_GROUND
+	var terrain_material := buffers.material
+	if terrain_material.shader == null:
+		terrain_material.shader = CHUNK_GROUND
 	terrain_material.set_shader_parameter("dirt_texture", DIRT)
 	terrain_material.set_shader_parameter("moss_texture", MOSS)
 	terrain_material.set_shader_parameter("plains_a", _plains_ground_a)
@@ -2994,9 +3402,20 @@ func _create_ground(coordinate: Vector2i, data: Generator.Chunk) -> ColorRect:
 	terrain_material.set_shader_parameter("desert_a", _desert_ground_a)
 	terrain_material.set_shader_parameter("desert_b", _desert_ground_b)
 	var image := Image.create_from_data(Generator.MASK_SIDE, Generator.MASK_SIDE, false, Image.FORMAT_R8, data.moss)
-	terrain_material.set_shader_parameter("terrain_mask", ImageTexture.create_from_image(image))
-	var biome_image := _generator.build_biome_mask(data.origin)
-	terrain_material.set_shader_parameter("biome_mask", ImageTexture.create_from_image(biome_image))
+	var biome_image: Image
+	if data.biome_mask_bytes.is_empty():
+		biome_image = _generator.build_biome_mask(data.origin)
+	else:
+		biome_image = Image.create_from_data(Generator.MASK_SIDE, Generator.MASK_SIDE, false, Image.FORMAT_RGBA8, data.biome_mask_bytes)
+	# 相同尺寸、格式的遮罩可直接更新像素。缓冲区首次使用才分配显存并绑定材质。
+	if buffers.moss == null:
+		buffers.moss = ImageTexture.create_from_image(image)
+		buffers.biome = ImageTexture.create_from_image(biome_image)
+		terrain_material.set_shader_parameter("terrain_mask", buffers.moss)
+		terrain_material.set_shader_parameter("biome_mask", buffers.biome)
+	else:
+		buffers.moss.update(image)
+		buffers.biome.update(biome_image)
 	terrain_material.set_shader_parameter("chunk_pixels", float(Generator.PIXELS))
 	terrain_material.set_shader_parameter("mask_inner_side", float(Generator.SIDE))
 	var origin_x := int(data.origin.x) * Generator.CELL_SIZE
@@ -3007,7 +3426,7 @@ func _create_ground(coordinate: Vector2i, data: Generator.Chunk) -> ColorRect:
 	terrain_material.set_shader_parameter("grain_phase", Vector2(posmod(origin_x, 1024), posmod(origin_y, 1024)))
 	terrain_material.set_shader_parameter("canopy_phase", fposmod(origin_x * 0.031 + origin_y * 0.019, TAU))
 	terrain_material.set_shader_parameter("woodland_shade", woodland_shade)
-	_build_system.bind_chunk_ground(coordinate, data, terrain_material)
+	buffers.floor_mask = _build_system.bind_chunk_ground(coordinate, data, terrain_material, buffers.floor_mask)
 	_visuals.register_depth_material(terrain_material, _perspective_rate())
 	rect.material = terrain_material
 	chunk_ground.add_child(rect)
@@ -3025,15 +3444,28 @@ func _remove_view(coordinate: Vector2i) -> void:
 		beam_anchor.hide()
 		base_beam.hide()
 		craft_panel.hide()
-	_build_system.deactivate_chunk(coordinate)
 	_drop_system.on_chunk_deactivated(coordinate, Generator.SIDE)
 	_boundary_dirty = true
+	_release_view_nodes(coordinate, view)
+	if not _data_window.has_point(coordinate):
+		_data.erase(coordinate)
+
+
+func _release_view_nodes(coordinate: Vector2i, view: ChunkView) -> void:
+	_build_system.deactivate_chunk(coordinate)
 	_visuals.unregister_depth_material(view.terrain.material as ShaderMaterial)
 	chunk_ground.remove_child(view.terrain)
+	view.terrain.material = null
 	view.terrain.queue_free()
+	# 只保留至多一排区块的材质。下次复用前重新上传三张遮罩和世界坐标参数。
+	if _ground_pool.size() < DATA_SIDE:
+		_ground_pool.append(view.buffers)
 	for prop in view.props.values():
 		_visuals.remove_prop(prop, objects, shadows)
-	contacts.queue_redraw()
+	# 取消尚未挂完的区块时还没有接触阴影层。
+	if view.contact_layer != null:
+		contacts.remove_child(view.contact_layer)
+		view.contact_layer.queue_free()
 
 
 func _position_base() -> void:
@@ -3108,7 +3540,8 @@ func _update_hud() -> void:
 		text += "\n区块存档错误。加载暂停，详见 Output。"
 	elif not _movement_ready:
 		text += "\n准备出生区域 · 区块 %d/%d" % [_data.size(), DATA_COUNT]
-	elif not _data_queue.is_empty() or not _view_queue.is_empty():
+	# 待装只影响场景，数据齐全时不再闪出“加载区块 529/529”并改变整段 HUD 的高度。
+	elif not _data_queue.is_empty() or _data.size() < DATA_COUNT:
 		text += "\n可移动 · 加载区块 %d/%d" % [_data.size(), DATA_COUNT]
 	if grid_overlay.visible:
 		var cur_night := EnemySystem.get_night_index(_day_night.day_count, _day_night.time_hours)
@@ -3122,6 +3555,11 @@ func _update_hud() -> void:
 		if _data_window.has_area():
 			text += "   数据窗口中心 %s" % (_data_window.position + Vector2i.ONE * DATA_RADIUS)
 		text += "\n读档 %d   新建 %d   补石 %d" % [_saved_loads, _new_chunks, _retrofitted_chunks]
+		text += "   %s   待载 %d  在途 %d  待装 %d  待卸 %d" % [
+			"后台" if _background_ready else "同步", _data_queue.size(), _stream_worker.count(),
+			_view_queue.size() + int(_mount != null), _retire_queue.size() + _retired_data.size()]
+		if not _timing_text.is_empty():
+			text += "\n" + _timing_text
 		if interaction_cursor.visible:
 			var target_cell := world_cell_at_screen(get_viewport().get_mouse_position())
 			text += _mining_system.format_target_debug(target_cell)
@@ -3130,8 +3568,10 @@ func _update_hud() -> void:
 
 
 func _fit_status_readout() -> void:
-	seed_label.size.y = seed_label.get_combined_minimum_size().y
-	alert_banner.position.y = seed_label.position.y + seed_label.size.y + 4.0
+	# SeedLabel 横向左右锚定，垂直仅固定在顶部，修改 offset_bottom 避免直接覆盖 size 触发锚点警告。
+	var readout_h: float = seed_label.get_combined_minimum_size().y
+	seed_label.offset_bottom = seed_label.offset_top + readout_h
+	alert_banner.position.y = seed_label.offset_bottom + 4.0
 
 
 func _update_hover_tooltip(delta: float) -> void:
@@ -3181,9 +3621,10 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 			return {
 				"key": "main_base",
 				"title": "主基地信标",
-				"body": "耐久：%.0f / %d · 共享仓库：%d/%d 格 · 领地：%d×%d 区块\n8 格内右键打开工坊与仓库（归零则游戏结束）" % [
+				"body": "耐久：%.0f / %d · 共享仓库：%d/%d 格 · 领地：%d×%d 区块\n白色脉冲 · 半径 %.1f 格 · 每 %.2f 秒 %.0f 伤害\n%s 格内右键打开工坊与仓库（归零则游戏结束）" % [
 					_main_base_health, maxi(50, main_base_max_health),
-					used, cap, _territory_system.territory_chunks_side, _territory_system.territory_chunks_side
+					used, cap, _territory_system.territory_chunks_side, _territory_system.territory_chunks_side,
+					base_pulse_range_cells, base_pulse_interval, base_pulse_damage, str(interaction_range_cells)
 				],
 			}
 
@@ -3210,7 +3651,7 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 				_base_inventory.used_slot_count(), _base_inventory.slots.size(),
 				_territory_system.territory_chunks_side, _territory_system.territory_chunks_side
 			])
-			lines.append("8 格内右键打开共享工坊与仓库")
+			lines.append("%s 格内右键打开共享工坊与仓库" % str(interaction_range_cells))
 		var f_info := _factory_system.get_debug_text(st.cell)
 		if not f_info.is_empty():
 			lines.append(f_info)
@@ -3254,8 +3695,8 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 			}
 		return {
 			"key": "dep:%d:%d:crystal" % [cell.x, cell.y],
-			"title": "无限蓝水晶",
-			"body": "不可破坏 · 在其上放置发电机可为电网供能（每台供 5 台装置）",
+			"title": "蓝水晶",
+			"body": "可建发电机（供 5 台装置）· 镐击一次永久破碎",
 		}
 
 	var c_state := _build_system.get_cell_state(cell)
@@ -3338,7 +3779,11 @@ func _draw_grid() -> void:
 		var border := posmod(y, Generator.SIDE) == 0
 		grid_overlay.draw_line(Vector2(top_left.x, py), Vector2(bottom_right.x, py),
 			chunk_color if border else grid_color, 2.0 if border else 1.0)
-	for chunk_view: ChunkView in _active.values():
+	# F3 只检查可见区块的物件。2×2 大树的根在左上格，向右下各多保留一格。
+	for coord: Vector2i in _active:
+		if not area.intersects(Rect2i(coord * Generator.SIDE, Vector2i.ONE * (Generator.SIDE + 1))):
+			continue
+		var chunk_view := _active[coord]
 		for view: WorldVisuals.PropView in chunk_view.props.values():
 			if not area.intersects(view.placement.cells):
 				continue

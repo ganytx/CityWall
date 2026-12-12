@@ -15,6 +15,7 @@ var _views: Dictionary[int, Sprite2D] = {}
 var _objects_layer: Node2D
 var _visuals: WorldVisuals
 var _projection: WorldProjection
+var _pick_production_landing: Callable
 var _is_cell_active: Callable
 var _local_origin_pixels: Callable
 var _perspective_rate_fn: Callable
@@ -23,6 +24,7 @@ var _cull_padding_fn: Callable
 
 func configure(
 	objects_layer: Node2D,
+	pick_production_landing: Callable,
 	visuals: WorldVisuals,
 	projection: WorldProjection,
 	is_cell_active: Callable,
@@ -31,6 +33,7 @@ func configure(
 	cull_padding_fn: Callable
 ) -> void:
 	_objects_layer = objects_layer
+	_pick_production_landing = pick_production_landing
 	_visuals = visuals
 	_projection = projection
 	_is_cell_active = is_cell_active
@@ -44,6 +47,17 @@ func configure(
 
 func spawn_drop(cell: Vector2i, item: ItemDefinition, amount: int = 1) -> void:
 	drops.spawn_drop(cell, item, amount)
+
+
+## 自动生产保留原有的无物流落点。存在相邻节点时以落点格建桶，
+## 从生产建筑最靠近落点的一格弹出，玩家拾取和节点吸取仍共用 WorldDrops。
+func spawn_production_drop(footprint: Rect2i, fallback_cell: Vector2i, item: ItemDefinition, amount: int) -> void:
+	var landing: Vector2i = _pick_production_landing.call(footprint)
+	if landing == footprint.position:
+		spawn_drop(fallback_cell, item, amount)
+		return
+	var origin := landing.clamp(footprint.position, footprint.end - Vector2i.ONE)
+	drops.spawn_drop(landing, item, amount, WorldDropsClass.DEFAULT_SPLIT_PIECES, origin - landing)
 
 
 func spawn_directed_drop(cell: Vector2i, item: ItemDefinition, direction: Vector2, ignore_logistics: bool = true) -> void:

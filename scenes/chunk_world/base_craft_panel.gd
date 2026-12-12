@@ -427,7 +427,7 @@ func _build_category_cards() -> void:
 		title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		title_lbl.add_theme_font_size_override("font_size", 12)
-		title_lbl.add_theme_color_override("font_color", Color(0.98, 0.91, 0.72))
+		title_lbl.add_theme_color_override("font_color", get_theme_color(&"title", &"CityWallSkin"))
 		title_lbl.text = spec.title
 		top_line.add_child(title_lbl)
 
@@ -439,7 +439,7 @@ func _build_category_cards() -> void:
 		var sub_lbl := Label.new()
 		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sub_lbl.add_theme_font_size_override("font_size", 9)
-		sub_lbl.add_theme_color_override("font_color", Color(0.65, 0.74, 0.72))
+		sub_lbl.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
 		sub_lbl.text = spec.subtitle
 		info.add_child(sub_lbl)
 
@@ -503,7 +503,7 @@ func _rebuild_visible_recipe_rows() -> void:
 		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		name_label.add_theme_font_size_override("font_size", 11)
-		name_label.add_theme_color_override("font_color", Color(0.95, 0.91, 0.80))
+		name_label.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 		name_label.text = recipe.output.display_name
 		row.add_child(name_label)
 
@@ -550,10 +550,9 @@ func _build_slot_grid(grid: GridContainer, count: int, out_widgets: Array[SlotWi
 		count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		count_label.add_theme_font_size_override("font_size", 9)
-		count_label.add_theme_color_override("font_color", Color(0.98, 0.96, 0.88))
-		count_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.07, 0.09))
-		count_label.add_theme_constant_override("shadow_offset_x", 1)
-		count_label.add_theme_constant_override("shadow_offset_y", 1)
+		count_label.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
+		count_label.add_theme_color_override("font_outline_color", get_theme_color(&"ink", &"CityWallSkin"))
+		count_label.add_theme_constant_override("outline_size", 3)
 		button.add_child(count_label)
 
 		var widget := SlotWidget.new()
@@ -616,16 +615,14 @@ func _refresh_category_cards() -> void:
 				ready_count += 1
 		if ready_count > 0:
 			cw.badge.text = "可制 %d/%d" % [ready_count, total_count]
-			cw.badge.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64))
+			cw.badge.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		else:
 			cw.badge.text = "0/%d" % total_count
-			cw.badge.add_theme_color_override("font_color", Color(0.54, 0.60, 0.60))
+			cw.badge.add_theme_color_override("font_color", get_theme_color(&"dim", &"CityWallSkin"))
 		var is_cur := cw.spec.id == _active_category
 		if is_cur:
 			_category_title.text = cw.spec.title
 		_apply_button_styles(cw.quick_button, _row_selected_style if is_cur else _row_normal_style, _row_hover_style)
-		cw.quick_button.add_theme_color_override("font_color",
-			Color(0.98, 0.91, 0.72) if is_cur else Color(0.75, 0.80, 0.78))
 
 
 ## 按「是否可制作（可制优先）→ 配方需要物品总数量（少到多）→ 原料种类数 → 原始顺序」动态排序当前模块配方。
@@ -665,10 +662,10 @@ func _refresh_row_styles() -> void:
 		var badge := _row_badges[i]
 		if craftable:
 			badge.text = "可制·%d" % total_need
-			badge.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64))
+			badge.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		else:
 			badge.text = "需%d" % total_need
-			badge.add_theme_color_override("font_color", Color(0.54, 0.60, 0.60))
+			badge.add_theme_color_override("font_color", get_theme_color(&"dim", &"CityWallSkin"))
 
 
 func _refresh_selected_view() -> void:
@@ -702,7 +699,7 @@ func _refresh_selected_view() -> void:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.add_theme_font_size_override("font_size", 11)
-		label.add_theme_color_override("font_color", Color(0.84, 0.88, 0.86))
+		label.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 		label.text = entry.item.display_name
 		row.add_child(label)
 
@@ -712,17 +709,17 @@ func _refresh_selected_view() -> void:
 		count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		count_label.add_theme_font_size_override("font_size", 11)
 		count_label.add_theme_color_override("font_color",
-			Color(0.55, 0.88, 0.64) if enough else Color(0.93, 0.50, 0.45))
+			get_theme_color(&"good", &"CityWallSkin") if enough else get_theme_color(&"bad", &"CityWallSkin"))
 		count_label.text = "%d / %d" % [owned, entry.amount]
 		row.add_child(count_label)
 
 	var ready_to_craft := _has_materials(active)
 	if ready_to_craft:
 		_apply_button_styles(_craft, _craft_ready_style, _craft_ready_hover_style)
-		_craft.add_theme_color_override("font_color", Color(0.99, 0.95, 0.84))
+		_craft.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 	else:
 		_apply_button_styles(_craft, _craft_dim_style, _craft_dim_style)
-		_craft.add_theme_color_override("font_color", Color(0.62, 0.66, 0.66))
+		_craft.add_theme_color_override("font_color", get_theme_color(&"dim", &"CityWallSkin"))
 
 
 func _refresh_storage_view() -> void:
@@ -784,7 +781,7 @@ func _refresh_stats_view() -> void:
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 11)
-		name_lbl.add_theme_color_override("font_color", Color(0.95, 0.91, 0.80))
+		name_lbl.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 		name_lbl.text = item_def.display_name if item_def != null else String(item_id)
 		row_box.add_child(name_lbl)
 
@@ -793,7 +790,7 @@ func _refresh_stats_view() -> void:
 		tot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		tot_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		tot_lbl.add_theme_font_size_override("font_size", 11)
-		tot_lbl.add_theme_color_override("font_color", Color(0.92, 0.90, 0.82))
+		tot_lbl.add_theme_color_override("font_color", get_theme_color(&"paper", &"CityWallSkin"))
 		tot_lbl.text = str(int(entry["total_in"]))
 		row_box.add_child(tot_lbl)
 
@@ -803,7 +800,7 @@ func _refresh_stats_view() -> void:
 		in_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		in_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		in_lbl.add_theme_font_size_override("font_size", 11)
-		in_lbl.add_theme_color_override("font_color", Color(0.55, 0.88, 0.64) if in_min > 0 else Color(0.52, 0.58, 0.58))
+		in_lbl.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin") if in_min > 0 else get_theme_color(&"dim", &"CityWallSkin"))
 		in_lbl.text = "+%d/分" % in_min
 		row_box.add_child(in_lbl)
 
@@ -813,7 +810,7 @@ func _refresh_stats_view() -> void:
 		out_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		out_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		out_lbl.add_theme_font_size_override("font_size", 11)
-		out_lbl.add_theme_color_override("font_color", Color(0.94, 0.56, 0.48) if out_min > 0 else Color(0.52, 0.58, 0.58))
+		out_lbl.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin") if out_min > 0 else get_theme_color(&"dim", &"CityWallSkin"))
 		out_lbl.text = "-%d/分" % out_min
 		row_box.add_child(out_lbl)
 
@@ -823,7 +820,7 @@ func _refresh_stats_view() -> void:
 		net_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		net_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		net_lbl.add_theme_font_size_override("font_size", 11)
-		var net_c := Color(0.58, 0.90, 0.68) if net_min > 0 else (Color(0.94, 0.54, 0.46) if net_min < 0 else Color(0.68, 0.74, 0.72))
+		var net_c := get_theme_color(&"good", &"CityWallSkin") if net_min > 0 else (get_theme_color(&"bad", &"CityWallSkin") if net_min < 0 else get_theme_color(&"dim", &"CityWallSkin"))
 		net_lbl.add_theme_color_override("font_color", net_c)
 		net_lbl.text = ("%+d/分" % net_min) if net_min != 0 else "0/分"
 		row_box.add_child(net_lbl)
@@ -850,20 +847,20 @@ func _on_slot_drag_dropped(from_source: String, from_idx: int, to_source: String
 	if from_source == "bag" and to_source == "base":
 		var moved := _inventory.transfer_slot_to(from_idx, _base_inventory)
 		if moved > 0:
-			_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+			_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 			_storage_status.text = "已拖入 %d 件至基地仓库" % moved
 			_refresh_all()
 		else:
-			_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+			_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 			_storage_status.text = "基地仓库已满"
 	elif from_source == "base" and to_source == "bag":
 		var moved := _base_inventory.transfer_slot_to(from_idx, _inventory)
 		if moved > 0:
-			_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+			_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 			_storage_status.text = "已取出 %d 件至随身物品栏" % moved
 			_refresh_all()
 		else:
-			_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+			_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 			_storage_status.text = "随身物品栏已满"
 
 
@@ -877,7 +874,7 @@ func _on_trash_dropped(source_kind: String, slot_index: int) -> void:
 	var removed: Inventory.Stack = inv.clear_slot(slot_index)
 	if removed == null:
 		return
-	_storage_status.add_theme_color_override("font_color", Color(0.95, 0.58, 0.48))
+	_storage_status.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin"))
 	_storage_status.text = "已销毁 %s ×%d" % [removed.item.display_name, removed.amount]
 	_refresh_all()
 
@@ -912,7 +909,12 @@ func _has_materials(recipe: Recipe) -> bool:
 
 
 func _apply_button_styles(button: Button, normal_style: StyleBox, hover_style: StyleBox) -> void:
-	# 已选页签在悬停时继续显示亮角。键盘焦点由全局主题叠画在按钮背景上方。
+	# 页签和快捷分类共用选中状态。每次刷新都写回普通色，避免切页后旧页签残留金字。
+	# 配方行有独立子标签，只切换木框，保留可制和缺料的语义色。
+	if normal_style == _row_selected_style or normal_style == _row_normal_style:
+		var selected := normal_style == _row_selected_style
+		button.add_theme_color_override(&"font_color", get_theme_color(&"accent" if selected else &"paper", &"CityWallSkin"))
+		button.add_theme_color_override(&"font_hover_color", get_theme_color(&"accent" if selected else &"title", &"CityWallSkin"))
 	button.add_theme_stylebox_override(&"normal", normal_style)
 	button.add_theme_stylebox_override(&"hover", normal_style if normal_style == _row_selected_style else hover_style)
 	button.add_theme_stylebox_override(&"pressed", _row_pressed_style)
@@ -929,14 +931,14 @@ func _craft_pressed() -> void:
 	var active := _selected_recipe
 	match Inventory.try_craft_combined(_base_inventory, _inventory, _inventory, active.build_cost_map(), active.output, active.amount):
 		Inventory.CraftResult.OK:
-			_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+			_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 			_status.text = "%s已放入物品栏" % active.output.display_name
 			_refresh_all()
 		Inventory.CraftResult.MISSING_ITEMS:
-			_status.add_theme_color_override("font_color", Color(0.93, 0.54, 0.47))
+			_status.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin"))
 			_status.text = "所需材料不足"
 		Inventory.CraftResult.NO_SPACE:
-			_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+			_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 			_status.text = "物品栏放不下成品"
 
 
@@ -948,11 +950,11 @@ func _on_storage_slot_pressed(slot_index: int) -> void:
 		return
 	var moved := _base_inventory.transfer_slot_to(slot_index, _inventory)
 	if moved > 0:
-		_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		_storage_status.text = "已取出 %d 件至随身物品栏" % moved
 		_refresh_all()
 	elif slot_index < _base_inventory.slots.size() and _base_inventory.slots[slot_index] != null:
-		_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 		_storage_status.text = "随身物品栏已满"
 
 
@@ -964,11 +966,11 @@ func _on_bag_slot_pressed(slot_index: int) -> void:
 		return
 	var moved := _inventory.transfer_slot_to(slot_index, _base_inventory)
 	if moved > 0:
-		_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		_storage_status.text = "已存入 %d 件至基地仓库" % moved
 		_refresh_all()
 	elif slot_index < _inventory.slots.size() and _inventory.slots[slot_index] != null:
-		_storage_status.add_theme_color_override("font_color", Color(0.94, 0.81, 0.56))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
 		_storage_status.text = "基地仓库已满"
 
 
@@ -987,9 +989,9 @@ func _on_deposit_all_pressed() -> void:
 			continue
 		total_moved += _inventory.transfer_slot_to(i, _base_inventory)
 	if total_moved > 0:
-		_storage_status.add_theme_color_override("font_color", Color(0.62, 0.90, 0.68))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		_storage_status.text = "已一键存入 %d 件基础材料" % total_moved
 		_refresh_all()
 	else:
-		_storage_status.add_theme_color_override("font_color", Color(0.75, 0.80, 0.78))
+		_storage_status.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
 		_storage_status.text = "无可存入材料或基地仓库已满"

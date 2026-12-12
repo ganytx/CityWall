@@ -20,6 +20,9 @@ uniform sampler2D stone_floor_texture : source_color, filter_nearest, repeat_ena
 uniform sampler2D floor_mask : filter_nearest, repeat_disable;
 uniform float chunk_pixels;
 uniform vec2 chunk_display_size;
+// 菜单在 CPU 端把梯形写入 Polygon2D，让裁剪器看到真实轮廓。
+// 游戏世界仍用原始 ColorRect，由本着色器投影。两条路径共用反投影采样。
+uniform bool preprojected_ground = false;
 uniform float mask_inner_side;
 uniform vec2 texture_phase;
 uniform vec2 grain_phase;
@@ -32,11 +35,11 @@ varying vec2 projected_position;
 void vertex() {
 	vec2 ground_position = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 	chunk_origin = MODEL_MATRIX[3].xy;
-	if (perspective_strength > 0.0) {
+	if (!preprojected_ground && perspective_strength > 0.0) {
 		// 地面矩形只保留透视分母连续的部分。截线在可见范围外，相邻区块用同一截线。
 		ground_position.y = min(ground_position.y, view_center.y + max(view_height, 1.0));
 	}
-	VERTEX = forest_project_plane(ground_position);
+	VERTEX = preprojected_ground ? ground_position : forest_project_plane(ground_position);
 	projected_position = VERTEX;
 }
 

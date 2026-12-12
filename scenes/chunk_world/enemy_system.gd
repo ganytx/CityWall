@@ -19,6 +19,8 @@ const CELL_SIZE: float = float(Generator.CELL_SIZE)
 const MAIN_BASE_HALF_PX: float = CELL_SIZE
 const DISSIPATE_DURATION: float = 1.35
 const HIT_FLASH_DURATION: float = 0.14
+## 从信标亮起到命中的时间，短于 Inspector 可选的最小发射间隔，同一时刻至多一颗在途。
+const BASE_PULSE_FLIGHT_SECONDS := 0.24
 const ATTACKED_WALL_TTL: float = 3.5
 
 const SHADOW_BACK_PATHS: Array[String] = [
@@ -70,8 +72,12 @@ class ShadowPuff:
 	var tint: Color = Color(0.58, 0.24, 0.88, 0.90)
 
 
-## 由 ChunkWorld → Enemies 同步的可调机制参数。
-var enemy_start_night: int = 4
+## 由 ChunkWorld → Base 和 Enemies 同步的可调机制参数。
+var base_pulse_range_cells: float
+var base_pulse_interval: float
+var base_pulse_damage: float
+## 由 ChunkWorld._sync_module_configs() 统一设置，首波判定与数量递增共用起始夜。
+var enemy_start_night: int
 var wave_first_delay_seconds: float = 8.0
 var wave_interval_seconds: float = 65.0
 var wave_base_count: int = 4
@@ -79,7 +85,9 @@ var wave_count_per_night: int = 1
 var wave_max_count: int = 12
 var max_active_enemies: int = 40
 var shadow_max_health: float = 35.0
-var shadow_move_speed: float = 68.0
+var shadow_chase_chunks_side: int
+## ChunkWorld 在每次 advance 前统一传入本帧地面速度（逻辑像素/秒）。
+var shadow_move_speed: float
 var shadow_attack_damage: float = 10.0
 var shadow_attack_interval: float = 1.0
 var shadow_kill_player_radius: float = 18.0
@@ -110,6 +118,10 @@ var _next_enemy_id: int = 1
 var _enemies: Dictionary[int, ShadowEnemy] = {}
 var _attacked_walls: Dictionary[Vector2i, float] = {}
 var _tracers: Array[BulletTracer] = []
+# 主基地只有一个，位置恒为绝对地面原点。这里不依赖信标节点，离屏时仍可守卫。
+var _pulse_cooldown := 0.0
+var _pulse_elapsed := 0.0
+var _pulse_target: ShadowEnemy
 var _puffs: Array[ShadowPuff] = []
 var _active_night_index: int = 0
 var _wave_timer: float = 0.0
@@ -169,7 +181,7 @@ func configure(
 
 
 ## 根据昼夜天数与当前时刻返回所属夜晚序号：白天 (06:00~20:00) 返回 0，
-## 第 D 天 20:00~次日 06:00 统一记为第 D 晚（第 1~3 晚安全，第 4 晚起开始生成暗影）。
+## 第 D 天 20:00~次日 06:00 统一记为第 D 晚（是否刷怪由 enemy_start_night 决定，跨过零点不会提前一晚）。
 static func get_night_index(day_count: int, time_hours: float) -> int:
 	var h := fposmod(time_hours, 24.0)
 	if h >= 6.0 and h < 20.0:
@@ -213,6 +225,7 @@ func clear_all() -> void:
 	_enemies.clear()
 	_attacked_walls.clear()
 	_tracers.clear()
+	_reset_base_pulse()
 	_puffs.clear()
 	_chunk_structure_cache.clear()
 	_active_night_index = 0
@@ -241,8 +254,8 @@ func get_alerted_wall_cells() -> Array[Vector2i]:
 	return result
 
 
-## 供机枪塔查询世界坐标射程内最近的活跃暗影（优先距离最近）。
-func find_nearest_enemy_for_turret(origin_ground: Vector2, range_px: float) -> Dictionary:
+## 信标与机枪塔共用按世界地面欧氏距离查找的逻辑。忽略天亮时正在消散的暗影。
+func _nearest_active_shadow(origin_ground: Vector2, range_px: float) -> ShadowEnemy:
 	var max_sq := range_px * range_px
 	var best_sq := max_sq + 0.001
 	var best: ShadowEnemy = null
@@ -253,6 +266,12 @@ func find_nearest_enemy_for_turret(origin_ground: Vector2, range_px: float) -> D
 		if d_sq <= max_sq and d_sq < best_sq:
 			best_sq = d_sq
 			best = enemy
+	return best
+
+
+## 对外维持原有快照接口，不把暗影对象交给工厂系统。
+func find_nearest_enemy_for_turret(origin_ground: Vector2, range_px: float) -> Dictionary:
+	var best := _nearest_active_shadow(origin_ground, range_px)
 	if best == null:
 		return {}
 	return {
@@ -264,16 +283,7 @@ func find_nearest_enemy_for_turret(origin_ground: Vector2, range_px: float) -> D
 
 ## 供鼠标悬停 0.5s 信息浮窗查询指针附近的暗影敌人状态。
 func find_enemy_near_ground(world_ground: Vector2, radius_px: float = 24.0) -> Dictionary:
-	var max_sq := radius_px * radius_px
-	var best_sq := max_sq + 0.001
-	var best: ShadowEnemy = null
-	for enemy: ShadowEnemy in _enemies.values():
-		if enemy.dissipating:
-			continue
-		var d_sq := world_ground.distance_squared_to(enemy.ground_pos)
-		if d_sq <= max_sq and d_sq < best_sq:
-			best_sq = d_sq
-			best = enemy
+	var best := _nearest_active_shadow(world_ground, radius_px)
 	if best == null:
 		return {}
 	return {
@@ -283,7 +293,7 @@ func find_enemy_near_ground(world_ground: Vector2, radius_px: float = 24.0) -> D
 	}
 
 
-## 机枪塔命中扣血入口；击杀后触发紫色暗影消散粒斑并计数。
+## 机枪塔与信标脉冲共用的命中入口，击杀后触发紫色暗影消散粒斑并计数。
 func damage_enemy(enemy_id: int, damage_amount: float) -> bool:
 	var enemy: ShadowEnemy = _enemies.get(enemy_id)
 	if enemy == null or enemy.dissipating or damage_amount <= 0.0:
@@ -297,6 +307,40 @@ func damage_enemy(enemy_id: int, damage_amount: float) -> bool:
 		if _on_enemy_killed_fn.is_valid():
 			_on_enemy_killed_fn.call()
 	return true
+
+
+func _reset_base_pulse() -> void:
+	_pulse_target = null
+	_pulse_elapsed = 0.0
+	_pulse_cooldown = 0.0
+
+
+## 发射时锁定最近的一只暗影，飞行途中跟随它。目标提前消失时作废，不把伤害转移给别的暗影。
+## 结算复用 damage_enemy 的受击、击杀统计与清理路径。空闲时不积攒可连发的次数。
+func _advance_base_pulse(delta: float) -> void:
+	# 仅保留本帧跨过发射时刻的余量，避免帧率波动使连续发射逐次变慢。
+	if _pulse_cooldown > 0.0:
+		_pulse_cooldown -= delta
+		if is_zero_approx(_pulse_cooldown) or _pulse_cooldown <= -base_pulse_interval:
+			_pulse_cooldown = 0.0
+	if _pulse_target != null:
+		_pulse_elapsed += delta
+		if _pulse_target.dissipating or not _enemies.has(_pulse_target.id):
+			_pulse_target = null
+		elif _pulse_elapsed >= BASE_PULSE_FLIGHT_SECONDS:
+			var target := _pulse_target
+			_pulse_target = null
+			if damage_enemy(target.id, base_pulse_damage):
+				_spawn_puff(target.ground_pos, 8.0, Color(0.95, 0.99, 1.0, 0.88))
+	if _pulse_cooldown > 0.0 or _pulse_target != null:
+		return
+	if not _enemies.is_empty():
+		_pulse_target = _nearest_active_shadow(Vector2.ZERO, base_pulse_range_cells * CELL_SIZE)
+	if _pulse_target == null:
+		_pulse_cooldown = 0.0
+		return
+	_pulse_elapsed = 0.0
+	_pulse_cooldown = maxf(BASE_PULSE_FLIGHT_SECONDS, base_pulse_interval + _pulse_cooldown)
 
 
 func add_bullet_tracer(from_ground: Vector2, to_ground: Vector2) -> void:
@@ -351,8 +395,14 @@ func advance(
 				_spawn_night_wave(night_idx)
 				_wave_timer = maxf(8.0, wave_interval_seconds)
 
+	# 先处理昼夜切换，再结算脉冲。命中可能删除暗影，必须放在遍历本帧敌人列表之前。
+	if night_idx > 0:
+		_advance_base_pulse(delta)
 	var base_targets := _collect_base_targets()
 	var kill_sq := shadow_kill_player_radius * shadow_kill_player_radius
+	# 玩家与暗影的位置均为绝对地面像素。直接按两轴比较，跨区块、负坐标或切换视角均不跳变。
+	var chase_half_px := shadow_chase_chunks_side * Generator.PIXELS * 0.5
+	var player_available := player_vulnerable
 
 	for enemy_id: int in _enemies.keys():
 		# 主基地归零进入游戏结束状态后立刻中断同帧后续暗影行动，避免继续破坏并写盘。
@@ -376,20 +426,30 @@ func advance(
 			continue
 
 		enemy.anim_time += delta
-		_refresh_enemy_target(enemy, base_targets)
 
 		# 暗影经过时直接吞噬清除身边地面掉落物。
 		if _drop_system != null:
 			_drop_system.clear_drops_near_ground(enemy.ground_pos, shadow_clear_drop_radius)
 
 		# 近身碰触玩家立即触发秒杀回调（复活无敌期或玩家已阵亡时跳过）。
-		if player_vulnerable and enemy.ground_pos.distance_squared_to(player_ground) <= kill_sq:
+		var player_delta := player_ground - enemy.ground_pos
+		if player_available and player_delta.length_squared() <= kill_sq:
 			if _on_player_killed_fn.is_valid():
 				_on_player_killed_fn.call(enemy.ground_pos)
+				# 回调同步进入死亡状态，剩余暗影本帧就应放弃玩家，避免继续追逐死亡点。
+				player_available = false
+
+		# 玩家是临时优先目标，基地 ID 不改写。超出任一轴、死亡或复活保护时恢复原目标。
+		# 若原分基地在追逐期间消失，原有刷新逻辑会按剩余基地距离重新抽选。
+		var chasing := player_available and absf(player_delta.x) <= chase_half_px and absf(player_delta.y) <= chase_half_px
+		if chasing:
+			enemy.target_ground = player_ground
+		else:
+			_refresh_enemy_target(enemy, base_targets)
 
 		# 主基地 core 边界判定（2×2 原点核心，直接受攻触发三级警告）。
 		var clamped_base := enemy.ground_pos.clamp(Vector2(-MAIN_BASE_HALF_PX, -MAIN_BASE_HALF_PX), Vector2(MAIN_BASE_HALF_PX, MAIN_BASE_HALF_PX))
-		if enemy.ground_pos.distance_squared_to(clamped_base) <= 18.0 * 18.0:
+		if not chasing and enemy.ground_pos.distance_squared_to(clamped_base) <= 18.0 * 18.0:
 			_face_vector(enemy, Vector2.ZERO - enemy.ground_pos)
 			if enemy.attack_cooldown <= 0.0:
 				enemy.attack_cooldown = maxf(0.25, shadow_attack_interval)
@@ -411,6 +471,12 @@ func advance(
 			if enemy.attack_cooldown <= 0.0:
 				enemy.attack_cooldown = maxf(0.25, shadow_attack_interval)
 				_hit_structure_as_enemy(wall_cell)
+			_sync_enemy_view(enemy)
+			continue
+
+		# 追逐时只为挡路的墙和安全城门停步，不被旁边的普通设施或基地吸引。
+		if chasing:
+			enemy.ground_pos = enemy.ground_pos.move_toward(player_ground, shadow_move_speed * delta)
 			_sync_enemy_view(enemy)
 			continue
 
@@ -444,6 +510,26 @@ func refresh_bounds() -> void:
 		for enemy: ShadowEnemy in _enemies.values():
 			if enemy.sprite != null:
 				WorldProjection.set_visual_bounds(enemy.sprite, enemy.sprite.get_rect(), padding)
+
+
+## 白色脉冲从信标的实际光口飞向暗影身体。每次重绘都用当前投影换算两端，
+## 镜头移动、切换景深或迁移显示原点时不会沿用旧的屏幕坐标。
+func draw_base_pulse(canvas: Node2D, emitter: Vector2) -> void:
+	if _pulse_target == null:
+		return
+	var origin: Vector2 = _local_origin_pixels_fn.call()
+	var root := _projection.ground_to_view(_pulse_target.ground_pos - origin)
+	var weight := _projection.drawn_scale_at(root.y)
+	var aim := _projection.project_drawn(root) - Vector2(0.0, 20.0 * weight)
+	var t := clampf(_pulse_elapsed / BASE_PULSE_FLIGHT_SECONDS, 0.0, 1.0)
+	var head := emitter.lerp(aim, t)
+	var tail := emitter.lerp(aim, maxf(0.0, t - 0.20))
+	# 短尾、白芯与扩散环区别于原有的金色曳光线。仅绘制图元，不为每发新建节点。
+	var radius := (2.5 + sin(t * PI)) * weight
+	canvas.draw_line(tail, head, Color(0.76, 0.91, 1.0, 0.48), radius * 1.35, true)
+	canvas.draw_circle(head, radius * 1.85, Color(0.77, 0.93, 1.0, 0.28))
+	canvas.draw_circle(head, radius, Color.WHITE)
+	canvas.draw_arc(head, radius * (1.3 + t), 0.0, TAU, 18, Color(1.0, 1.0, 1.0, 0.78 - t * 0.53), 1.0, true)
 
 
 ## 在非受光浮层 CombatEffects 绘制机枪弹道、消散粒子以及受伤暗影头顶紧凑血条。
@@ -502,6 +588,7 @@ func draw_combat_effects(canvas: Node2D, main_base_hp: float, main_base_max_hp: 
 
 
 func _begin_daytime_dissipation() -> void:
+	_reset_base_pulse()
 	if _enemies.is_empty():
 		return
 	for enemy: ShadowEnemy in _enemies.values():

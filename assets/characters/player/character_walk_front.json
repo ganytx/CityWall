@@ -195,7 +195,7 @@
     ],
     "duration_ms": 1200,
     "source": "source/character_walk_front.aseprite",
-    "source_sha256": "e63c1a7c8a489ac485d27ceae08dec0dd95781dbc193b3954ef7ad2051cb765b",
+    "source_sha256": "a9c80dd36bbf175093aa90a0bdffae109ffe7e925e3248e5e7ac6d38a000a5d0",
     "reference": "source/character.aseprite",
     "reference_sha256": "f85c841a35060da77ab76390143146554f4f91c9df3934b70a2858b04dce1931",
     "provenance": "Converted from the user's front walk sheet, left to right, on its original pixel grid.",

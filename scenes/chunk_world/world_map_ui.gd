@@ -322,16 +322,16 @@ func _draw() -> void:
 	draw_circle(player_p, 2.8 if is_full_map else 2.2, Color(0.08, 0.10, 0.12, 1.0))
 	draw_circle(player_p, 2.0 if is_full_map else 1.5, Color(1.0, 0.90, 0.38, 1.0))
 
-	# 5. 小地图专属提示角标：「M 地图」与可传送青色指示灯；大地图专属像素高亮与悬停提示。
+	# 5. 只对木框内的字使用主题色，地图地物与网络沿用原色。小地图专属提示角标：「M 地图」与可传送青色指示灯；大地图专属像素高亮与悬停提示。
 	if not is_full_map:
 		if font != null:
 			draw_style_box(chip_style, Rect2(2.0, size.y - 13.0, 36.0, 11.0))
-			draw_string(font, Vector2(6.0, size.y - 4.0), "M 地图", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.95, 0.92, 0.79, 0.95))
+			draw_string(font, Vector2(6.0, size.y - 4.0), "M 地图", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, get_theme_color(&"paper", &"CityWallSkin"))
 		if in_tp:
 			var badge_rect := Rect2(size.x - 34.0, 2.0, 32.0, 11.0)
 			draw_style_box(chip_style, badge_rect)
 			if font != null:
-				draw_string(font, Vector2(size.x - 30.0, 11.0), "可传送", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.76, 0.98, 1.0, 1.0))
+				draw_string(font, Vector2(size.x - 30.0, 11.0), "可传送", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, get_theme_color(&"water", &"CityWallSkin"))
 	elif not _drag_moved and _hover_pixel_ready and not _hovered_pixel.is_empty() and _hover_mouse.x >= 0.0:
 		var h_cell: Vector2i = _hovered_pixel["cell"]
 		var cell_tl := _cell_to_screen(Vector2(h_cell))
@@ -359,8 +359,8 @@ func _draw() -> void:
 			draw_style_box(get_theme_stylebox(&"panel", &"WorldTooltip"), tip_rect)
 			var swatch_color: Color = _hovered_pixel.get("color", Color(0.95, 0.88, 0.58, 1.0))
 			draw_rect(Rect2(box_pos + Vector2(7.0, 7.0), Vector2(8.0, 8.0)), swatch_color)
-			draw_string(font, box_pos + Vector2(19.0, 15.0), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.97, 0.93, 0.80, 1.0))
-			draw_string(font, box_pos + Vector2(7.0, 29.0), hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.76, 0.86, 0.88, 0.95))
+			draw_string(font, box_pos + Vector2(19.0, 15.0), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, get_theme_color(&"accent", &"CityWallSkin"))
+			draw_string(font, box_pos + Vector2(7.0, 29.0), hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, get_theme_color(&"muted", &"CityWallSkin"))
 
 
 func _draw_network_overlays() -> void:

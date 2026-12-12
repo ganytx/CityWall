@@ -28,7 +28,7 @@ const BaseCraftPanel = preload("res://scenes/chunk_world/base_craft_panel.gd")
 
 const CELL_SIZE: float = float(Layout.CELL_SIZE)
 
-enum TargetKind { NONE, NATURE, STRUCTURE, FLOOR, COPPER_DEPOSIT }
+enum TargetKind { NONE, NATURE, STRUCTURE, FLOOR, COPPER_DEPOSIT, BLUE_CRYSTAL }
 
 ## 在放置提交成功或镐子确实造成伤害后，通知世界播放对应反馈。
 signal placement_succeeded(cell: Vector2i)
@@ -499,7 +499,7 @@ func format_target_debug(target_cell: Vector2i) -> String:
 	if deposit != null:
 		if deposit.kind == Generator.DepositKind.COPPER_ORE:
 			return "\n目标格 %s   铜矿脉（开采器 2/3石 1/3铜；手挖必出铜）" % target_cell
-		return "\n目标格 %s   蓝水晶（无限能源，可在其上放置发电机）" % target_cell
+		return "\n目标格 %s   蓝水晶（可建发电机，镐击一次永久破碎）" % target_cell
 	if _territory_system != null and not _territory_system.is_rect_in_territory(Rect2i(target_cell, Vector2i.ONE)):
 		return "\n目标格 %s   领地外（仅可建分基地、开采机、物流与电力装置）" % target_cell
 	var held := _hotbar.get_selected_item()
@@ -552,7 +552,7 @@ func _try_place_at(cell: Vector2i, item: ItemDefinition) -> void:
 					# 开采器覆盖矿脉后，矿脉的贴图仍复用。清掉色斑，避免拆机时露出已清除的伤势。
 					var deposit := _build_system.get_deposit_view(occupied)
 					if deposit != null:
-						deposit.sprite.set_instance_shader_parameter("mining_wear", Vector4.ZERO)
+						_clear_mining_wear(deposit.sprite)
 				_forget_damage(occupied)
 		var player_cell: Vector2i = _world_cell_at_view_fn.call(_player.position)
 		_player.play_use(Vector2(cell - player_cell))
@@ -600,6 +600,8 @@ func _resolve_mine_target(cell: Vector2i) -> Dictionary:
 	var deposit := _build_system.get_deposit_view(cell)
 	if deposit != null and deposit.kind == Generator.DepositKind.COPPER_ORE:
 		return {"kind": TargetKind.COPPER_DEPOSIT, "root": cell}
+	if deposit != null and deposit.kind == Generator.DepositKind.BLUE_CRYSTAL:
+		return {"kind": TargetKind.BLUE_CRYSTAL, "root": cell}
 	return {"kind": TargetKind.NONE}
 
 
@@ -646,6 +648,10 @@ func _on_use_impact() -> void:
 			func() -> bool:
 				if not _commit_removal_fn.call(prop):
 					return false
+				# 树石移除可能露出原先看不见的水晶，不能让同一次长按继续打碎矿点。
+				var revealed := _build_system.get_deposit_view(_swing_cell)
+				if revealed != null and revealed.kind == Generator.DepositKind.BLUE_CRYSTAL:
+					_mining_held = false
 				var drop_item: ItemDefinition = profile["drop_item"]
 				var drop_amount: int = profile["drop_amount"]
 				if drop_item != null and drop_amount > 0:
@@ -675,6 +681,9 @@ func _on_use_impact() -> void:
 			func() -> bool:
 				if not _build_system.remove_structure(_swing_cell):
 					return false
+				if sid == BuildSystem.StructureId.GENERATOR:
+					# 拆机只取回机器，必须松开再按才能永久拆掉下方矿点。
+					_mining_held = false
 				if dropped_item != null and drop_count > 0:
 					_drop_system.spawn_drop(_swing_cell, dropped_item, drop_count)
 				if sid == BuildSystem.StructureId.GROWN_TREE and randf() < tree_seed_drop_chance:
@@ -706,6 +715,15 @@ func _on_use_impact() -> void:
 					_drop_system.spawn_drop(_swing_cell, floor_item, 1)
 				return true
 		)
+	elif target_kind == TargetKind.BLUE_CRYSTAL:
+		# 一次有效镐击即碎，不建立耐久或回血状态。写盘失败时不发出命中反馈。
+		_mining_held = false
+		if not _build_system.break_crystal(_swing_cell):
+			return
+		_forget_damage(_swing_cell)
+		var placement := Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(_swing_cell, Vector2i.ONE), 0)
+		_emit_mining_particles(placement, _swing_cell, Color(0.24, 0.88, 1.0), true)
+		pickaxe_hit.emit(_swing_cell)
 	elif target_kind == TargetKind.COPPER_DEPOSIT:
 		if _build_system.get_structure_view(_swing_cell) != null:
 			return
@@ -723,7 +741,7 @@ func _on_use_impact() -> void:
 			deposit.kind,
 			func() -> bool:
 				# 铜矿脉无穷无尽：每挖满一轮掉落 1 个铜矿并重置表面色斑，不删除矿脉节点。
-				deposit.sprite.set_instance_shader_parameter("mining_wear", Vector4.ZERO)
+				_clear_mining_wear(deposit.sprite)
 				_drop_system.spawn_drop(_swing_cell, COPPER as ItemDefinition, 1)
 				return true
 		)
@@ -851,11 +869,40 @@ func _forget_damage(root: Vector2i) -> void:
 	_remove_health_bar(root)
 
 
+## 普通树、石、建筑和矿脉继续共享材质。仅为正在显示的受损目标创建副本。
+## 原材质挂在精灵上，伤势仍随绝对根格保存，离屏重载时重新套用。
 func _apply_mining_wear(sprite: Sprite2D, damage: DamageState) -> void:
 	var wear := damage.get_wear()
-	if sprite.get_instance_shader_parameter("mining_wear") != wear:
-		sprite.set_instance_shader_parameter("mining_anchors", NaturalHealthBar.hit_anchors(damage.placement.cells))
-		sprite.set_instance_shader_parameter("mining_wear", wear)
+	if wear == Vector4.ZERO:
+		_clear_mining_wear(sprite)
+		return
+	var material := sprite.material as ShaderMaterial
+	if material == null:
+		return
+	if not sprite.has_meta(&"intact_material"):
+		sprite.set_meta(&"intact_material", material)
+		material = material.duplicate() as ShaderMaterial
+		sprite.material = material
+		# 副本也要随昼夜、相机和 F2/F4 切换更新。初次命中可能发生在本帧相机同步之后。
+		_visuals.register_sprite_material(material, _projection.perspective_strength)
+		material.set_shader_parameter("view_center", _projection.view_center)
+		material.set_shader_parameter("view_height", _projection.view_height)
+		material.set_shader_parameter("mining_anchors", NaturalHealthBar.hit_anchors(damage.placement.cells))
+		var release := _clear_mining_wear.bind(sprite)
+		if not sprite.tree_exiting.is_connected(release):
+			sprite.tree_exiting.connect(release, Object.CONNECT_ONE_SHOT)
+	if material.get_shader_parameter("mining_wear") != wear:
+		material.set_shader_parameter("mining_wear", wear)
+
+
+## 回满、铜矿一轮结束和区块退树共用清理入口。先注销独立材质，避免世界的
+## 光照更新列表继续持有它。多次清理不会误删同贴图其他物件的共享材质。
+func _clear_mining_wear(sprite: Sprite2D) -> void:
+	if not sprite.has_meta(&"intact_material"):
+		return
+	_visuals.unregister_depth_material(sprite.material as ShaderMaterial)
+	sprite.material = sprite.get_meta(&"intact_material") as ShaderMaterial
+	sprite.remove_meta(&"intact_material")
 
 
 func _emit_mining_particles(placement: Layout.Placement, cell: Vector2i, tint: Color, broken: bool) -> void:

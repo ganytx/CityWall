@@ -39,19 +39,20 @@ func _draw() -> void:
 	if _is_day:
 		icon_name = &"sunset" if _hour_float < 7.5 or _hour_float > 18.0 else &"sun"
 	draw_texture(get_theme_icon(icon_name, &"CityWallSkin"), Vector2(6, 5))
-	draw_rect(Rect2(6, 19, maxf(size.x - 12, 0), 1), Color("#475953"))
+	draw_rect(Rect2(6, 19, maxf(size.x - 12, 0), 1), get_theme_color(&"divider", &"CityWallSkin"))
 
 	var font := ThemeDB.fallback_font
 	if font == null:
 		return
-	var clock_color := Color(0.98, 0.94, 0.78, 1.0) if _is_day else Color(0.74, 0.88, 1.0, 1.0)
+	var clock_color := get_theme_color(&"accent", &"CityWallSkin") if _is_day else get_theme_color(&"night", &"CityWallSkin")
 	draw_string(font, Vector2(22, 15), _clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, clock_color)
 
 	if not is_equal_approx(_time_scale, 1.0):
 		var speed_text := "×%d" % int(round(_time_scale))
 		var speed_w := font.get_string_size(speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		draw_string(font, Vector2(floorf(size.x - speed_w - 5.0), 14), speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.96, 0.78, 0.36, 1.0))
+		draw_string(font, Vector2(floorf(size.x - speed_w - 5.0), 14), speed_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, get_theme_color(&"ember", &"CityWallSkin"))
 
 	var sub_text := "第%d天 · %s(%s)" % [_day_count, _phase_label, "昼" if _is_day else "夜"]
-	var sub_color := Color(0.84, 0.88, 0.78, 0.95) if _is_day else Color(0.64, 0.78, 0.94, 0.95)
+	# 表盘以金色标示白昼、浅蓝标示夜晚，下行保留天数和时段。
+	var sub_color := get_theme_color(&"paper", &"CityWallSkin") if _is_day else get_theme_color(&"night", &"CityWallSkin")
 	draw_string(font, Vector2(6.0, 28.0), sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, sub_color)

@@ -108,9 +108,9 @@
     ],
     "duration_ms": 640,
     "source": "source/character_use_back.aseprite",
-    "source_sha256": "4e835fc91ebc75a95d33ce46041b70742166de00dccdeef4af60cd12f150c893",
+    "source_sha256": "58cdbddac822aaf34e207df30a1708f5886b080f2ee885db2f8f121f96da3b99",
     "reference": "source/character_back.aseprite",
-    "reference_sha256": "c398bf957279ffc72455de1b54fc2b3e4d6c2fb22fb145031f3f54860a9e7324",
+    "reference_sha256": "7ee71c81db57b080f7c1b6be1efde01fc594b8f8c485963e9f7426115cb86c1a",
     "provenance": "Converted from the user's back use action sheet, left to right, on its original pixel grid.",
     "preview_scale": 6,
     "gif_durations_ms": [

@@ -80,11 +80,14 @@ class ChunkBuildView:
 	var floor_texture: ImageTexture
 	var structures: Dictionary[Vector2i, StructureView] = {}
 	var deposits: Dictionary[Vector2i, DepositView] = {}
+	# 激活光标归属当前视图，重进或取消后随视图一起销毁。后续放置和拆除仍直接更新活动视图。
+	var next_deposit_row := 0
+	var pending_indices: Array[int] = []
+	var next_structure := 0
 
 
 var _objects_layer: Node2D
 var _shadows_layer: Node2D
-var _contacts_node: Node2D
 var _player: PlayerController
 var _inventory: Inventory
 var _projection: WorldProjection
@@ -116,8 +119,12 @@ var _structures_changed_fn: Callable
 
 ## 由 ChunkWorld 的 Building Visuals 参数传入，供新建与读档还原的哨塔共用。
 var watchtower_visual_scale: float = 1.0
+var factory_visual_scale: float = 1.0
+var wall_visual_height_px: float
 
 var _chunks: Dictionary[Vector2i, ChunkBuildView] = {}
+# 旧版本允许玩家站在水晶上保存。只跟踪加载时已与脚底重叠的个别矿点，离开后恢复碰撞。
+var _overlapping_crystals: Array[DepositView] = []
 var _sprite_materials: Dictionary[int, ShaderMaterial] = {}
 var _shadow_materials: Dictionary[int, ShaderMaterial] = {}
 var _deposit_materials: Dictionary[int, ShaderMaterial] = {}
@@ -128,7 +135,6 @@ var _turret_head_material: ShaderMaterial
 func configure(
 	objects_layer: Node2D,
 	shadows_layer: Node2D,
-	contacts_node: Node2D,
 	player: PlayerController,
 	inventory: Inventory,
 	projection: WorldProjection,
@@ -144,7 +150,6 @@ func configure(
 ) -> void:
 	_objects_layer = objects_layer
 	_shadows_layer = shadows_layer
-	_contacts_node = contacts_node
 	_player = player
 	_inventory = inventory
 	_projection = projection
@@ -245,7 +250,9 @@ static func item_for_structure_id(structure_id: int) -> ItemDefinition:
 
 
 ## 为地表 ColorRect 创建并绑定 16×16 floor_mask 贴图及木/石地板纹理。
-func bind_chunk_ground(coordinate: Vector2i, data: Generator.Chunk, terrain_material: ShaderMaterial) -> void:
+func bind_chunk_ground(
+	coordinate: Vector2i, data: Generator.Chunk, terrain_material: ShaderMaterial, recycled_mask: ImageTexture
+) -> ImageTexture:
 	var build_view := ChunkBuildView.new()
 	var floor_image := Image.create_empty(Generator.SIDE, Generator.SIDE, false, Image.FORMAT_R8)
 	for index: int in data.cell_payloads:
@@ -266,26 +273,42 @@ func bind_chunk_ground(coordinate: Vector2i, data: Generator.Chunk, terrain_mate
 				var local_b := Vector2i(bx, by) - data.origin
 				floor_image.set_pixel(local_b.x, local_b.y, Color(float(FloorId.STONE) / 255.0, 0.0, 0.0))
 	build_view.floor_image = floor_image
-	build_view.floor_texture = ImageTexture.create_from_image(floor_image)
+	# 地板图像从空白重新生成，复用时整张覆盖，避免上一块地板残留到新位置。
+	if recycled_mask == null:
+		build_view.floor_texture = ImageTexture.create_from_image(floor_image)
+	else:
+		recycled_mask.update(floor_image)
+		build_view.floor_texture = recycled_mask
+	build_view.pending_indices.assign(data.cell_payloads.keys())
 	_chunks[coordinate] = build_view
 
 	terrain_material.set_shader_parameter("wood_floor_texture", WOOD_FLOOR_TEX)
 	terrain_material.set_shader_parameter("stone_floor_texture", STONE_FLOOR_TEX)
 	terrain_material.set_shader_parameter("floor_mask", build_view.floor_texture)
+	return build_view.floor_texture
 
 
-func activate_chunk_structures(coordinate: Vector2i, data: Generator.Chunk) -> void:
-	var build_view: ChunkBuildView = _chunks.get(coordinate)
-	if build_view == null:
-		return
-	if _generator != null:
-		for y in range(Generator.SIDE):
-			for x in range(Generator.SIDE):
-				var cell := data.origin + Vector2i(x, y)
-				var deposit_kind := _generator.deposit_at(cell)
-				if deposit_kind != Generator.DepositKind.NONE and not _is_blocked_by_base_or_solid_nature(cell, data):
-					_spawn_deposit_view(build_view, cell, deposit_kind)
-	for index: int in data.cell_payloads:
+## 矿点按行、建筑按格分批挂载，保持存档的注册顺序。处理一项后检查预算，
+## 传送与复活传 0 表示必须当场补齐碰撞。续帧重新取载荷，跨帧被拆掉的格子不会复活。
+func activate_chunk_structures(
+	coordinate: Vector2i, data: Generator.Chunk, deadline: int, remaining: int
+) -> bool:
+	var build_view := _chunks[coordinate]
+	while build_view.next_deposit_row < Generator.SIDE and _generator != null:
+		var y := build_view.next_deposit_row
+		build_view.next_deposit_row += 1
+		for x in range(Generator.SIDE):
+			var cell := data.origin + Vector2i(x, y)
+			var deposit_kind := _generator.deposit_at(cell, data)
+			if deposit_kind != Generator.DepositKind.NONE and not _is_blocked_by_base_or_solid_nature(cell, data):
+				_spawn_deposit_view(build_view, cell, deposit_kind)
+		if deadline > 0 and Time.get_ticks_usec() >= deadline:
+			return false
+	while build_view.next_structure < build_view.pending_indices.size():
+		var index := build_view.pending_indices[build_view.next_structure]
+		build_view.next_structure += 1
+		if not data.cell_payloads.has(index):
+			continue
 		if index < 0 or index >= Generator.SIDE * Generator.SIDE:
 			continue
 		var decoded := decode_full_payload(data.cell_payloads[index])
@@ -305,6 +328,15 @@ func activate_chunk_structures(coordinate: Vector2i, data: Generator.Chunk) -> v
 				_factory_system.register_structure(cell, decoded.y)
 			if decoded.z == 0 and _logistics_system != null:
 				_logistics_system.register_node(cell, decoded.y)
+			# 仅实际生成立绘的根格占用名额。续格和地板仍检查时间预算。
+			if decoded.z == 0 and remaining > 0:
+				remaining -= 1
+				if remaining == 0:
+					return false
+		if deadline > 0 and Time.get_ticks_usec() >= deadline:
+			return false
+	build_view.pending_indices.clear()
+	return true
 
 
 ## 供读档恢复电网使用。只读区块建筑载荷，既不实例化建筑，也不把跨区块的续格重复注册。
@@ -345,7 +377,10 @@ func on_nature_removed(footprint: Rect2i) -> void:
 			var build_view: ChunkBuildView = _chunks.get(coordinate)
 			if build_view == null or build_view.deposits.has(cell):
 				continue
-			var deposit_kind := _generator.deposit_at(cell)
+			var data: Generator.Chunk = _get_data_chunk_fn.call(coordinate)
+			if data == null:
+				continue
+			var deposit_kind := _generator.deposit_at(cell, data)
 			if deposit_kind != Generator.DepositKind.NONE:
 				_spawn_deposit_view(build_view, cell, deposit_kind)
 
@@ -402,7 +437,7 @@ func _deposit_kind_from_chunk(cell: Vector2i, data: Generator.Chunk) -> int:
 		return Generator.DepositKind.NONE
 	if data != null and _is_blocked_by_base_or_solid_nature(cell, data):
 		return Generator.DepositKind.NONE
-	return _generator.deposit_at(cell)
+	return _generator.deposit_at(cell, data)
 
 
 func get_cell_state(cell: Vector2i) -> Dictionary:
@@ -467,7 +502,7 @@ func is_cell_blocked(cell: Vector2i) -> bool:
 		return true
 	if _cell_state_from_chunk(cell, data)["structure_id"] != StructureId.NONE:
 		return true
-	return _deposit_kind_from_chunk(cell, data) == Generator.DepositKind.COPPER_ORE
+	return _deposit_kind_from_chunk(cell, data) != Generator.DepositKind.NONE
 
 
 ## 仅查询当前常驻内存缓存区块（不触发磁盘同步读取），供工厂地面布线等高频拓扑避障使用。
@@ -481,7 +516,7 @@ func is_cell_blocked_cached(cell: Vector2i) -> bool:
 		return true
 	if _cell_state_from_chunk(cell, data)["structure_id"] != StructureId.NONE:
 		return true
-	return _generator != null and _generator.deposit_at(cell) == Generator.DepositKind.COPPER_ORE
+	return _generator != null and _generator.deposit_at(cell, data) != Generator.DepositKind.NONE
 
 
 ## 供工厂、仓库等建筑共用的占地校验：禁止压到基地、未清除实体、已有结构与资源矿点；
@@ -646,12 +681,12 @@ func try_place_item(cell: Vector2i, item: ItemDefinition) -> bool:
 			var index := _local_index(local)
 			var state := get_cell_state(c)
 			var new_floor_id: int = state["floor_id"]
-			var new_structure_id: int = state["structure_id"]
+			var cell_structure_id: int = state["structure_id"]
 			var part_index := 0
 			if item.place_category == ItemDefinition.PlaceCategory.FLOOR:
 				new_floor_id = floor_id_for_item(item)
 			elif item.place_category == ItemDefinition.PlaceCategory.STRUCTURE:
-				new_structure_id = structure_id_for_item(item)
+				cell_structure_id = structure_id_for_item(item)
 				part_index = (y - footprint.position.y) * footprint.size.x + (x - footprint.position.x)
 			else:
 				return false
@@ -661,7 +696,7 @@ func try_place_item(cell: Vector2i, item: ItemDefinition) -> bool:
 				change.removed_nature[index] = true
 				cleared_grass_cells.append(c)
 
-			change.payloads[index] = encode_payload(new_floor_id, new_structure_id, part_index)
+			change.payloads[index] = encode_payload(new_floor_id, cell_structure_id, part_index)
 
 	var new_structure_id := structure_id_for_item(item) if item.place_category == ItemDefinition.PlaceCategory.STRUCTURE else StructureId.NONE
 	var sub_base_plan: Dictionary = {}
@@ -696,7 +731,6 @@ func try_place_item(cell: Vector2i, item: ItemDefinition) -> bool:
 	elif item.place_category == ItemDefinition.PlaceCategory.STRUCTURE:
 		if build_view != null:
 			_spawn_structure_view(build_view, cell, new_structure_id)
-			_contacts_node.queue_redraw()
 		_power_system.register_node(cell, new_structure_id)
 		if _logistics_system != null:
 			_logistics_system.register_node(cell, new_structure_id)
@@ -741,7 +775,6 @@ func promote_sapling_to_tree(cell: Vector2i) -> bool:
 			build_view.structures.erase(cell)
 			_free_structure_view(old_view)
 		_spawn_structure_view(build_view, cell, StructureId.GROWN_TREE)
-		_contacts_node.queue_redraw()
 	_notify_map_dirty(coordinate)
 	_notify_structures_changed(coordinate)
 	return true
@@ -884,7 +917,6 @@ func remove_structure(cell: Vector2i, drop_contents: bool = true) -> bool:
 		if view != null:
 			build_view.structures.erase(root)
 			_free_structure_view(view)
-			_contacts_node.queue_redraw()
 	for coordinate: Vector2i in touched_chunks:
 		_notify_map_dirty(coordinate)
 		_notify_structures_changed(coordinate)
@@ -914,6 +946,38 @@ func _report_build_storage_error() -> void:
 		_storage_error_fn.call()
 	else:
 		push_error(_save.last_error)
+
+
+## 水晶是种子派生的矿点，不能只删场景节点。命中帧再次核实目标和上层建筑，
+## 将本地格索引随区块同步落盘。写入失败时回滚内存，保留矿点、碰撞和夜间光源供重试。
+func break_crystal(cell: Vector2i) -> bool:
+	var coordinate := Generator.cell_to_chunk(cell)
+	var data: Generator.Chunk = _get_data_chunk_fn.call(coordinate)
+	var build_view: ChunkBuildView = _chunks.get(coordinate)
+	if data == null or build_view == null:
+		return false
+	var deposit: DepositView = build_view.deposits.get(cell)
+	if deposit == null or deposit.kind != Generator.DepositKind.BLUE_CRYSTAL:
+		return false
+	if _cell_state_from_chunk(cell, data)["structure_id"] != StructureId.NONE:
+		return false
+	if _can_commit_fn.is_valid() and not bool(_can_commit_fn.call()):
+		return false
+	var index := _local_index(cell - data.origin)
+	if data.removed_crystals.has(index):
+		return false
+	data.removed_crystals[index] = true
+	if _save.write_chunk(coordinate, data, data.cell_payloads) != OK:
+		data.removed_crystals.erase(index)
+		_report_build_storage_error()
+		return false
+
+	build_view.deposits.erase(cell)
+	_free_deposit_view(deposit)
+	_notify_map_dirty(coordinate)
+	# 碰撞变化后让地面布线等依赖占格的缓存重新计算。
+	_notify_structures_changed(coordinate)
+	return true
 
 
 ## 拆除指定格上的地板（仅当该格没有上层结构且不属于主基地受保护石砖时允许）。
@@ -971,25 +1035,31 @@ func refresh_bounds() -> void:
 			_set_structure_bounds(view)
 
 
-func draw_structure_contacts(contacts_node: Node2D) -> void:
+## 只读当前区块建筑，地板变化和跨区建筑仍经 structures_changed 通知所属区块。
+func draw_structure_contacts(contacts_node: Node2D, coordinate: Vector2i) -> void:
+	var build_view: ChunkBuildView = _chunks.get(coordinate)
+	if build_view == null:
+		return
 	var props: Array[WorldVisuals.PropView] = []
-	for build_view: ChunkBuildView in _chunks.values():
-		for view: StructureView in build_view.structures.values():
-			if view.collider == null:
-				continue
-			var proxy := WorldVisuals.PropView.new()
-			proxy.placement = Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(view.cell, view.size), 0)
-			proxy.node = view.node
-			proxy.collider = view.collider
-			props.append(proxy)
+	for view: StructureView in build_view.structures.values():
+		if view.collider == null:
+			continue
+		var proxy := WorldVisuals.PropView.new()
+		proxy.placement = Layout.Placement.new(Layout.Kind.SMALL_ROCK, Rect2i(view.cell, view.size), 0)
+		proxy.node = view.node
+		proxy.collider = view.collider
+		props.append(proxy)
 	if not props.is_empty():
-		_visuals.draw_contacts(contacts_node, props, _projection)
+		_visuals.draw_contacts(contacts_node, props, _projection, true)
 
 
 func draw_debug_overlay(grid_overlay: Node2D, area: Rect2i) -> void:
 	for coordinate: Vector2i in _chunks:
 		var build_view := _chunks[coordinate]
 		var origin := coordinate * Generator.SIDE
+		# 保留根在屏外而续格在屏内的 2×2 建筑，跳过更远区块的矿点和建筑遍历。
+		if not area.intersects(Rect2i(origin, Vector2i.ONE * (Generator.SIDE + 1))):
+			continue
 		if area.intersects(Rect2i(origin, Vector2i.ONE * Generator.SIDE)):
 			for y in range(Generator.SIDE):
 				for x in range(Generator.SIDE):
@@ -1042,10 +1112,10 @@ func _is_blocked_by_base_or_solid_nature(cell: Vector2i, data: Generator.Chunk) 
 	if not occupant.is_solid():
 		return false
 	var root := occupant.cells.position
-	var owner := data
+	var owner_chunk := data
 	if not Rect2i(data.origin, Vector2i.ONE * Generator.SIDE).has_point(root):
-		owner = _cached_or_saved_chunk_fn.call(Generator.cell_to_chunk(root))
-	if owner != null and owner.removed_nature.has(_local_index(root - owner.origin)):
+		owner_chunk = _cached_or_saved_chunk_fn.call(Generator.cell_to_chunk(root))
+	if owner_chunk != null and owner_chunk.removed_nature.has(_local_index(root - owner_chunk.origin)):
 		return false
 	return true
 
@@ -1083,16 +1153,16 @@ func _structure_spec(structure_id: int) -> Dictionary:
 			return {"texture": TREE_FARM_TEX, "width": 64.0, "offset_x": -32.0, "offset_y": -32.0, "height": 54.0, "scale": 1.0, "collider": true}
 		StructureId.SUB_BASE:
 			return {"texture": SUB_BASE_TEX, "width": 32.0, "offset_x": -16.0, "offset_y": -41.0, "height": 52.0, "scale": 1.0, "collider": true}
-		StructureId.BULLET_FACTORY:
-			return {"texture": BULLET_FACTORY_TEX, "width": 64.0, "offset_x": -32.0, "offset_y": -34.0, "height": 56.0, "scale": 1.0, "collider": true}
-		StructureId.BRICK_FACTORY:
-			return {"texture": BRICK_FACTORY_TEX, "width": 64.0, "offset_x": -32.0, "offset_y": -34.0, "height": 56.0, "scale": 1.0, "collider": true}
+		StructureId.BULLET_FACTORY, StructureId.BRICK_FACTORY:
+			# 保留原图坐标供着色器采样。显示倍率由精灵和斜影共用，底边在投影时校正。
+			var texture := BULLET_FACTORY_TEX if structure_id == StructureId.BULLET_FACTORY else BRICK_FACTORY_TEX
+			return {"texture": texture, "width": 64.0, "offset_x": -32.0, "offset_y": -34.0, "height": 56.0, "scale": factory_visual_scale, "collider": true}
 		StructureId.MACHINE_GUN:
 			return {"texture": MACHINE_GUN_BASE_TEX, "width": 32.0, "offset_x": -16.0, "offset_y": -25.0, "height": 36.0, "scale": 1.0, "collider": true}
 		StructureId.WATCHTOWER:
 			return {"texture": _get_watchtower_texture(), "width": 32.0, "offset_x": -16.0, "offset_y": -63.0, "height": 74.0, "scale": watchtower_visual_scale, "collider": true}
 		StructureId.SAFE_GATE:
-			# 安全城门尺寸、透视与城墙完全一致（32×50 px），但不设物理碰撞以便玩家直接穿行。
+			# 和石墙共用 32×50 源图尺寸，显示高度在创建精灵时统一调整。城门仍可穿行。
 			return {"texture": _get_safe_gate_texture(), "width": 32.0, "offset_x": -16.0, "offset_y": -39.0, "height": 50.0, "scale": 1.0, "collider": false}
 		StructureId.GROWN_TREE:
 			var pine := WorldVisuals.TREE_PINE
@@ -1184,22 +1254,23 @@ func _spawn_deposit_view(build_view: ChunkBuildView, cell: Vector2i, deposit_kin
 	sprite.centered = false
 	sprite.offset = Vector2(-16.0, -15.0 if deposit_kind == Generator.DepositKind.COPPER_ORE else -25.0)
 	sprite.material = _get_deposit_material(deposit_kind)
+	# 两种矿点共用一格实体碰撞，投影变化时由 _project_deposit 同步纵向压缩。
+	# 铜矿贴地，蓝水晶延续直立物件的 Y 排序；水晶照明取 body 的位置。
+	var body := StaticBody2D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
 	if deposit_kind == Generator.DepositKind.COPPER_ORE:
-		# 为铜矿脉挂载 1×1 StaticBody2D 碰撞箱，立绘保留 z_index = -1 以保持在覆盖机器之下。
-		var body := StaticBody2D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
 		sprite.z_index = -1
-		body.add_child(sprite)
-		var collider := CollisionShape2D.new()
-		collider.shape = RectangleShape2D.new()
-		body.add_child(collider)
-		_objects_layer.add_child(body)
-		deposit.node = body
-		deposit.collider = collider
-	else:
-		_objects_layer.add_child(sprite)
-		deposit.node = sprite
+	body.add_child(sprite)
+	var collider := CollisionShape2D.new()
+	collider.shape = RectangleShape2D.new()
+	if deposit_kind == Generator.DepositKind.BLUE_CRYSTAL and _player_overlaps_cell(cell):
+		collider.disabled = true
+		_overlapping_crystals.append(deposit)
+	body.add_child(collider)
+	_objects_layer.add_child(body)
+	deposit.node = body
+	deposit.collider = collider
 	deposit.sprite = sprite
 	build_view.deposits[cell] = deposit
 	_project_deposit(deposit)
@@ -1218,7 +1289,17 @@ func _set_deposit_bounds(deposit: DepositView) -> void:
 	WorldProjection.set_visual_bounds(deposit.sprite, deposit.sprite.get_rect(), _cull_padding_fn.call())
 
 
+## 玩家走出旧存档的重叠格后立即恢复阻挡，避免强制改写存档站位或把玩家夹在障碍中。
+func refresh_crystal_collisions() -> void:
+	for i in range(_overlapping_crystals.size() - 1, -1, -1):
+		var deposit := _overlapping_crystals[i]
+		if not _player_overlaps_cell(deposit.cell):
+			deposit.collider.disabled = false
+			_overlapping_crystals.remove_at(i)
+
+
 func _free_deposit_view(deposit: DepositView) -> void:
+	_overlapping_crystals.erase(deposit)
 	_objects_layer.remove_child(deposit.node)
 	deposit.node.queue_free()
 
@@ -1241,6 +1322,10 @@ func _spawn_structure_view(build_view: ChunkBuildView, cell: Vector2i, structure
 	sprite.centered = false
 	sprite.offset = Vector2(spec["offset_x"], spec["offset_y"])
 	sprite.scale = Vector2.ONE * float(spec["scale"])
+	# 默认视角下南缘比格心低 11 px，66 px 高的墙顶在格心上方 55 px。
+	# 缩放仅作用于立绘，斜影沿用 sprite.scale，碰撞仍用下方的真实占地。
+	if StructureCatalog.is_wall_like(structure_id) and wall_visual_height_px > 0.0:
+		sprite.scale.y = wall_visual_height_px / float(tex.get_height())
 	sprite.material = _get_structure_sprite_material(structure_id)
 	body.add_child(sprite)
 
@@ -1287,8 +1372,9 @@ func _project_structure(view: StructureView) -> void:
 	var extent := Vector2(view.size) * CELL_SIZE
 	view.node.position = _projection.ground_to_view(grounding + extent * 0.5)
 	view.node.reset_physics_interpolation()
-	if view.structure_id == StructureId.WATCHTOWER and view.sprite.texture != null:
-		# Sprite2D 的 offset 会乘立绘倍率。先把占地南缘反算到贴图坐标，让塔身从原落点向上延长。
+	var align_bottom := view.structure_id == StructureId.WATCHTOWER or is_factory_structure(view.structure_id) or StructureCatalog.is_wall_like(view.structure_id)
+	if align_bottom and view.sprite.texture != null:
+		# Sprite2D 的 offset 会乘立绘倍率。先把占地南缘反算到贴图坐标，让工厂、塔身和墙门从原落点向上延长。
 		# 节点原点留在占地中心，切换景深后仍以同一点计算整张立绘的透视和 Y 排序。
 		var bottom_y := extent.y * 0.5 * _projection.y_scale
 		var offset_y := bottom_y / view.sprite.scale.y - float(view.sprite.texture.get_height())
@@ -1296,8 +1382,12 @@ func _project_structure(view: StructureView) -> void:
 			view.sprite.offset = Vector2(view.sprite.offset.x, offset_y)
 			# 采样矩形一起更新，使着色器的法线明暗继续对应立绘边缘。
 			var sprite_rect := view.sprite.get_rect()
-			(view.sprite.material as ShaderMaterial).set_shader_parameter("sprite_rect", Vector4(
-				sprite_rect.position.x, sprite_rect.position.y, sprite_rect.size.x, sprite_rect.size.y))
+			var bounds := Vector4(sprite_rect.position.x, sprite_rect.position.y, sprite_rect.size.x, sprite_rect.size.y)
+			var shared := _get_structure_sprite_material(view.structure_id)
+			shared.set_shader_parameter("sprite_rect", bounds)
+			# 若此时正在显示磨损，独立副本和修复后要恢复的共享材质都需要新矩形。
+			if view.sprite.material != shared:
+				(view.sprite.material as ShaderMaterial).set_shader_parameter("sprite_rect", bounds)
 	if view.collider != null:
 		(view.collider.shape as RectangleShape2D).size = _projection.ground_to_view(extent)
 	_update_structure_shadow(view)
@@ -1331,7 +1421,7 @@ func collect_night_lights(out_lights: Array[Dictionary]) -> void:
 		for deposit: DepositView in build_view.deposits.values():
 			if deposit.kind == Generator.DepositKind.BLUE_CRYSTAL:
 				out_lights.append({
-					"view_pos": deposit.sprite.position,
+					"view_pos": deposit.node.position,
 					"radius": 74.0,
 					"height": 14.0,
 					"energy": 0.82,

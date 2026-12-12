@@ -22,6 +22,9 @@ class BuildChunkChange:
 		payloads = chunk.cell_payloads.duplicate()
 		removed_nature = chunk.removed_nature.duplicate()
 
+## 只在主线程实际改写区块文件前发出，避免同坐标的在途预读覆盖较新的建造或破坏。
+signal chunk_will_write(coordinate: Vector2i)
+
 var seed_value: int
 var world_name: String = ""
 var tree_density: float
@@ -32,6 +35,13 @@ var last_code: Error = OK
 var build_recovery_pending: bool = false
 var _world_dir: String
 var _chunks_dir: String
+
+
+## 为后台独立读取器绑定已打开世界的目录，不重复执行元数据更新、建造恢复或默认世界切换。
+func configure_reader(world_seed: int) -> void:
+	seed_value = world_seed
+	_world_dir = ROOT.path_join("seed_%d" % seed_value)
+	_chunks_dir = _world_dir.path_join("chunks")
 
 
 func open_world(requested_seed: int, default_seed: int, default_trees: float, default_grass: float, requested_name: String = "") -> Error:
@@ -52,9 +62,8 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 				return _fail(ERR_FILE_CORRUPT, default_path, "默认世界存档无效")
 			seed_value = saved_seed
 
-	var world_dir := ROOT.path_join("seed_%d" % seed_value)
-	_world_dir = world_dir
-	_chunks_dir = world_dir.path_join("chunks")
+	configure_reader(seed_value)
+	var world_dir := _world_dir
 	var metadata_path := world_dir.path_join("world.save")
 	var metadata := _read_record(metadata_path)
 	if last_code != OK:
@@ -489,6 +498,7 @@ func write_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Diction
 	_clear_error()
 	if build_recovery_pending:
 		return _fail(ERR_BUSY, _chunk_path(coordinate), "上次建造尚未恢复")
+	chunk_will_write.emit(coordinate)
 	return _write_record(_chunk_path(coordinate), _encode_chunk(coordinate, chunk, payloads, chunk.removed_nature))
 
 
@@ -501,6 +511,9 @@ func _encode_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dicti
 		"cell_payloads": payloads,
 		"removed_nature": PackedInt32Array(removed_nature.keys()),
 	}
+	# 所有写入（包括跨块建造事务）都经过这里，不能让后续操作覆盖破碎记录。
+	if not chunk.removed_crystals.is_empty():
+		record["removed_crystals"] = PackedInt32Array(chunk.removed_crystals.keys())
 	if chunk.rocks_initialized:
 		record["rocks"] = _encode_placements(chunk.rocks)
 	return record
@@ -527,6 +540,7 @@ func write_build_transaction(
 
 	var previous_chunks: Array[Dictionary] = []
 	for coordinate: Vector2i in changes:
+		chunk_will_write.emit(coordinate)
 		var path := _chunk_path(coordinate)
 		var previous := _read_record(path)
 		if last_code != OK:
@@ -605,6 +619,7 @@ func recover_build_transaction() -> Error:
 	var chunk_list: Array = chunks
 	for raw_record: Variant in chunk_list:
 		var record: Dictionary = raw_record
+		chunk_will_write.emit(record["coordinate"])
 		if _restore_build_record(_chunk_path(record["coordinate"]), record) != OK:
 			return last_code
 	if player_before != null and _restore_build_record(_world_dir.path_join("player.save"), player_before) != OK:
@@ -670,6 +685,8 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 	var payloads: Variant = record.get("cell_payloads")
 	# 原有区块没有这个可选字段，等价于该区块的自然物件从未被破坏。
 	var removed_nature: Variant = record.get("removed_nature", PackedInt32Array())
+	# 旧档没有此字段，原有蓝水晶全部保留。限制数量并校验索引，防止损坏记录冒充合法格。
+	var removed_crystals: Variant = record.get("removed_crystals", PackedInt32Array())
 	var cell_count := Generator.SIDE * Generator.SIDE
 	if not moss is PackedByteArray or moss.size() != Generator.MASK_SIDE * Generator.MASK_SIDE:
 		return null
@@ -682,6 +699,8 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 	if not rocks is PackedInt32Array or rocks.size() % PLACEMENT_FIELDS != 0 or rocks.size() > cell_count * PLACEMENT_FIELDS:
 		return null
 	if not payloads is Dictionary or payloads.size() > cell_count:
+		return null
+	if not removed_crystals is PackedInt32Array or removed_crystals.size() > cell_count:
 		return null
 	if not removed_nature is PackedInt32Array or removed_nature.size() > cell_count:
 		return null
@@ -734,6 +753,10 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 		if not payload is PackedByteArray or payload.is_empty() or payload.size() > MAX_CELL_PAYLOAD_BYTES:
 			return null
 		chunk.cell_payloads[index] = payload
+	for index: int in removed_crystals:
+		if index < 0 or index >= cell_count or chunk.removed_crystals.has(index):
+			return null
+		chunk.removed_crystals[index] = true
 	for index: int in removed_nature:
 		if index < 0 or index >= cell_count or chunk.removed_nature.has(index):
 			return null

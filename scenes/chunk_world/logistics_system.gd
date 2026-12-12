@@ -6,7 +6,7 @@ extends RefCounted
 ## 2. 运输装置最多连 2 根黑线、容量 10（含暂存与在途飞来）；中继站最多连 4 根、容量 20。
 ## 3. 在既有黑线中间新放物流节点会打断原黑线，并让受影响端全部重新匹配。
 ## 4. 全网按距离基地（3 格内跳数 = 0）的最少跳数做 BFS，物品严格从高跳数流向低跳数；
-##    中继站以最小跳数邻边作为唯一加粗输出端并绘制方向箭头。
+##    中继站以最小跳数邻边作为唯一加粗红色输出端，在途物品统一显示为白点。
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
 const DropSystem = preload("res://scenes/chunk_world/drop_system.gd")
@@ -30,7 +30,8 @@ const DIRS_CW: Array[Vector2i] = [
 ]
 const TIP_OFFSET_TRANSPORTER: float = -19.0
 const TIP_OFFSET_RELAY: float = -25.0
-const DROP_VISUAL_SCALE: float = 0.72
+## 白点的基准半径为 2 个逻辑像素。只影响线路上的物品，不改地面掉落物和入库吸收特效。
+const TRANSIT_DOT_RADIUS_PX := 2.0
 const LINE_SEGMENTS: int = 4
 const BASE_ABSORB_INTERVAL: float = 0.20
 const BASE_DROP_MIN_AGE: float = 0.45
@@ -143,6 +144,38 @@ func get_node_capacity(node: LogisticsNode) -> int:
 
 func has_free_capacity(node: LogisticsNode) -> bool:
 	return node.total_load() < get_node_capacity(node)
+
+
+## 仅在树场或开采器产出时查询占地外圈，包含斜邻，和节点的 3×3 吸取范围一致。
+## 只决定弹出落点，不预扣容量也不直接入网。玩家、基地和节点仍对同一份地面实体结算。
+func pick_production_landing(footprint: Rect2i) -> Vector2i:
+	var ring := footprint.grow(1)
+	var best: LogisticsNode = null
+	for y in range(ring.position.y, ring.end.y):
+		for x in range(ring.position.x, ring.end.x):
+			var cell := Vector2i(x, y)
+			if footprint.has_point(cell):
+				continue
+			var node: LogisticsNode = _nodes.get(cell)
+			if node == null:
+				continue
+			# 空位计入在途物品。容量条件相同时先选到基地跳数更少的节点。
+			if best == null or (has_free_capacity(node) and not has_free_capacity(best)):
+				best = node
+			elif has_free_capacity(node) == has_free_capacity(best) and node.hops < best.hops:
+				best = node
+
+	# 返回生产建筑根格表示附近没有节点。全满时仍在收料区内落地，腾出空位后可继续收。
+	if best == null:
+		return footprint.position
+	# 优先落在节点旁可走到的空格，且不超出生产建筑外圈。远处只查常驻节点表，
+	# 避免离屏产出触发区块读盘。被完全围住时以节点所在格兜底。
+	if _is_cell_active_fn.is_valid() and _is_cell_active_fn.call(footprint.position):
+		for direction: Vector2i in DIRS_CW:
+			var landing := best.cell + direction
+			if ring.has_point(landing) and not footprint.has_point(landing) and not _is_cell_blocked_fn.call(landing):
+				return landing
+	return best.cell
 
 
 func is_near_base(cell: Vector2i) -> bool:
@@ -382,29 +415,21 @@ func draw_logistics(canvas: Node2D) -> void:
 			scale_hint = _projection.drawn_scale_at(p_from.y)
 			_draw_projected_red_gradient(canvas, p_from, p_to, 1.35 * scale_hint, 3.9 * scale_hint)
 
-	# 2. 渲染沿黑线运输中的物品（按 Y 从远到近绘制）。
-	if _transits.is_empty():
-		return
-	var ordered: Array[TransitItem] = _transits.duplicate()
-	ordered.sort_custom(func(x: TransitItem, y: TransitItem) -> bool:
-		return x.from_cell.y + (x.to_cell.y - x.from_cell.y) * x.progress < y.from_cell.y + (y.to_cell.y - y.from_cell.y) * y.progress)
-	for transit: TransitItem in ordered:
+	# 2. 普通线和中继输出线共用在途数据。白点同色且不透明，交叠结果与顺序无关，
+	# 可以直接遍历，省去逐帧复制、排序和读取物品贴图。
+	for transit: TransitItem in _transits:
 		if _is_cell_active_fn.is_valid() and not _is_cell_active_fn.call(transit.from_cell) and not _is_cell_active_fn.call(transit.to_cell):
 			continue
 		var from_node: LogisticsNode = _nodes.get(transit.from_cell)
 		var to_node: LogisticsNode = _nodes.get(transit.to_cell)
 		if from_node == null or to_node == null or transit.item == null:
 			continue
-		var tex := transit.item.get_drop_texture()
-		if tex == null:
-			continue
 		var p_from := _node_tip_view(from_node)
 		var p_to := _node_tip_view(to_node)
 		var view_pos := p_from.lerp(p_to, clampf(transit.progress, 0.0, 1.0))
 		var s := _projection.drawn_scale_at(view_pos.y)
 		var draw_pos := _projection.project_drawn(view_pos)
-		var tex_size := tex.get_size() * (DROP_VISUAL_SCALE * s)
-		canvas.draw_texture_rect(tex, Rect2(draw_pos - tex_size * 0.5, tex_size), false)
+		canvas.draw_circle(draw_pos, maxf(1.0, TRANSIT_DOT_RADIUS_PX * s), Color.WHITE)
 
 
 func get_node_debug_text(cell: Vector2i) -> String:
@@ -430,6 +455,19 @@ func pop_save_dirty() -> bool:
 
 
 func serialize() -> Dictionary:
+	# 在途物品只遍历一次。按发货格分组，保留每个起点原有的发货顺序和存档字段。
+	# 节点仍按原顺序写出，没有对应发货节点的旧记录与原算法一样不会写入。
+	var outgoing: Dictionary[Vector2i, Array] = {}
+	for transit in _transits:
+		if transit.item == null:
+			continue
+		if not outgoing.has(transit.from_cell):
+			outgoing[transit.from_cell] = []
+		outgoing[transit.from_cell].append({
+			"to": [transit.to_cell.x, transit.to_cell.y],
+			"item": String(transit.item.item_id),
+			"progress": transit.progress,
+		})
 	var serialized_nodes: Array = []
 	for cell: Vector2i in _nodes:
 		var node: LogisticsNode = _nodes[cell]
@@ -440,21 +478,13 @@ func serialize() -> Dictionary:
 		for item in node.stored_items:
 			if item != null:
 				stored_arr.append(String(item.item_id))
-		var transit_arr: Array = []
-		for transit in _transits:
-			if transit.from_cell == cell and transit.item != null:
-				transit_arr.append({
-					"to": [transit.to_cell.x, transit.to_cell.y],
-					"item": String(transit.item.item_id),
-					"progress": transit.progress,
-				})
 		serialized_nodes.append({
 			"cell": [cell.x, cell.y],
 			"kind": int(node.kind),
 			"order_id": node.order_id,
 			"neighbors": nb_arr,
 			"stored": stored_arr,
-			"transits": transit_arr,
+			"transits": outgoing.get(cell, []),
 		})
 	return {"nodes": serialized_nodes, "next_order_id": _next_order_id}
 
@@ -520,9 +550,9 @@ func deserialize(data: Dictionary, resolve_item: Callable) -> bool:
 		for tr_raw: Variant in pending_transits[cell]:
 			if not tr_raw is Dictionary:
 				continue
-			var tr := tr_raw as Dictionary
-			var to_arr: Variant = tr.get("to")
-			var id_str: Variant = tr.get("item")
+			var tr_entry := tr_raw as Dictionary
+			var to_arr: Variant = tr_entry.get("to")
+			var id_str: Variant = tr_entry.get("item")
 			if not to_arr is Array or to_arr.size() != 2 or not id_str is String:
 				continue
 			var to_cell := Vector2i(int(to_arr[0]), int(to_arr[1]))
@@ -534,7 +564,7 @@ func deserialize(data: Dictionary, resolve_item: Callable) -> bool:
 			transit.from_cell = cell
 			transit.to_cell = to_cell
 			transit.item = def
-			transit.progress = clampf(float(tr.get("progress", 0.0)), 0.0, 0.99)
+			transit.progress = clampf(float(tr_entry.get("progress", 0.0)), 0.0, 0.99)
 			dest.incoming_count += 1
 			_transits.append(transit)
 

@@ -142,7 +142,8 @@ const KEYFRAMES: Array[Dictionary] = [
 	},
 ]
 
-var day_length_minutes: float = 24.0
+## 由 ChunkWorld._sync_module_configs() 在推进时钟前注入，存档只恢复游戏日与时刻。
+var day_length_minutes: float
 var time_scale: float = 1.0
 var dynamic_lighting_enabled: bool = true
 var night_ambient_brightness: float = 0.30

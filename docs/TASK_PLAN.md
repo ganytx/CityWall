@@ -1,5 +1,120 @@
 # 任务计划
 
+## T-AUDIO-05：替换 `c_peaceful_forest` 并将其音量降至 1/3
+
+2026-12-12，**待用户验收**。将用户上传的 OGG 音频写入 [c_peaceful_forest.ogg](file:///e:/city-wall/assets/audio/music/c_peaceful_forest.ogg) 并清理旧的 `c_peaceful_forest.wav` 与 `.import`；在 [music_manager.gd](file:///e:/city-wall/scenes/audio/music_manager.gd) 将雪原白天曲池中的对应条目更新为 `.ogg` 路径、单曲 `gain_db` 设为 `-9.542425 dB`（线性音量 `1/3`），并在 `_get_or_load_stream()` 为未生成 `.import` 的 `.ogg` 提供 `AudioStreamOggVorbis.load_from_file()` 兜底加载。见 D-73 与 [A-AUDIO-05](ACCEPTANCE.md#a-audio-05替换-c_peaceful_forest-并降为三分之一音量)。
+
+## T-PLAY-07：移动时后台预载、分批装卸与耗时统计
+
+2026-12-12，**待用户验收**。用户反馈走路仍会间歇卡顿，指定同时做后台预载、场景分批装卸和耗时统计。已将日常流送的文件读取、区块生成、生态遮罩与矿点采样交给独立线程。场景挂载、碰撞发布和写盘保留在主线程。历史地图使用同一有界队列，远离工厂寻路范围的预载不再让全网线路失效。F3 展示队列与分项峰值。实际卡顿来源及改善幅度待实机对照，见 [A-PLAY-07](ACCEPTANCE.md#a-play-07移动与区块流送)。
+
+同日复验反馈，出现「待装」时仍卡顿。继续修复 T-PLAY-07，**待用户验收**。移动时错开常规卸载、地表上传与物件挂载，限制每帧创建量，回收地表资源。接触阴影由全场重绘改为按区块维护，F3 增加挂载分项。暂未取得实机帧时间，不能据此认定唯一瓶颈。
+
+## T-PLAY-06：自动产物收料、工厂显示与暗影移速
+
+2026-12-12，**待用户验收**。按 D-72 处理树场、开采器产物落到收料区外的问题，保留玩家拾取优先。暗影的追逐和行军速度都改为玩家基础移速的 1.2 倍。工厂调整归 T-ASSET-01，主菜单音乐路径修复归 T-AUDIO-UI-01。见 [A-PLAY-06](ACCEPTANCE.md#a-play-06自动产物收料工厂显示与暗影移速)。
+
+## T-ASSET-01：两座工厂换图和升级音效入库
+
+2026-12-12，**待用户验收**。以用户提供的黑色子弹厂和白色砖厂替换对应立绘与图标，沿用 64×56 px 立绘、24×24 px 图标和 2×2 格占地。按用户复验反馈，世界立绘与斜影放大 25%，主体约 73 px 宽，图标和碰撞不变。将升级音效存入 `assets/audio/upgrade.wav`，供后续升级事件使用。见 [A-ASSET-01](ACCEPTANCE.md#a-asset-01工厂素材与升级音效)。
+
+## T-PLAY-05：昼夜、玩家交互与暗影首夜微调
+
+2026-12-12，**待用户验收**。按 D-71 将完整游戏日调为 12 现实分钟、玩家交互半径调为 6 格、暗影首夜提前到第 3 晚。主基地和分基地的右键提示读取相同交互参数。见 [A-PLAY-05](ACCEPTANCE.md#a-play-05昼夜交互与暗影首夜)。
+
+## T-PLAY-04：开屏提前与运输白点
+
+2026-12-12，**待用户验收**。优先装入完整可见区并缩短首次渐亮，外围继续分帧预载。普通物流线与中继输出线的在途物品改为白点。见 D-70、A-PLAY-04。
+
+## T-PLAY-03：主基地白色脉冲与特斯拉地面白线
+
+2026-12-12，**待用户验收**。仅主基地信标自动防守，发射半径 6 格、间隔 0.8 秒、命中伤害 12。保留电网骨干电弧，按实际供电关系在特斯拉与用电设备之间绘制地面白色直线。升级机制仍为讨论方案。见 D-69、[A-PLAY-03](ACCEPTANCE.md#a-play-03主基地脉冲与供电白线)。
+
+## T-PLAY-02：主菜单伴奏、蓝水晶与暗影追逐
+
+2026-12-12，**待用户验收**。补齐上一轮三项要求。保留 T-AUDIO-04 的夜曲增益调整。
+
+- 主菜单弹窗期间 OP 连续播放，压到原线性音量的三分之一，退出弹窗后恢复。
+- 蓝水晶占一格碰撞。镐子一次命中永久移除，存档、照明、地图及发电机建造资格同步。
+- 暗影在自身周围 32×32 格优先追逐可受击玩家，脱离后回到基地目标。详见 D-68、[A-PLAY-02](ACCEPTANCE.md#a-play-02菜单水晶与暗影)。
+
+## T-AUDIO-04：夜曲《异次元空间》音量调整
+
+2026-12-12，**待用户验收**。仅将 `n_ijigen_kuukan` 的线性音量调到本轮修改前的三分之一。保留曲池权重、主音量和淡入淡出。见 D-67、A-AUDIO-04。
+
+## T-PLAY-01：菜单上沿、材质、脚步、建筑与审查问题 4、7、8、9
+
+2026-12-12，**待用户验收**。用户追加要求本轮一起处理四项审查问题，取消 D-65 中先等 UI 通过的顺序。深木框 UI 仍单独待验收。其余审查项暂不处理。详见 D-66 与 [A-PLAY-01](ACCEPTANCE.md#a-play-01菜单与世界回归)。
+
+- 菜单按投影后地面轮廓裁剪。首次加载与巡游复位分帧执行，复用已有区块（7）。主世界屏内优先与常规加载共用帧预算（8）。替代 T-POLISH-02 中的同步直装。
+- 受损物件独立使用磨损材质，避免着色器实例参数耗尽。普通停步播放完当前一步。开地图时死亡释放音乐静音（4）。
+- 石墙与安全城门按同格中心对比角色，信标底座对齐四格交点。物流在途物品按发货格分组写档（9）。
+
+## T-UI-WOOD-01：接入半透明深木框像素界面
+
+2026-12-12，**待用户验收**。按用户样张改造全局主题、运行时控件和自绘文字。保留各页面布局、数据、快捷键与打开条件。外观以 D-65 和 [A-UI-WOOD-01](ACCEPTANCE.md#a-ui-wood-01深木框像素界面) 为准，T-POLISH-02 的区块验收仍单独保留。
+
+## T-AUDIO-03：所有背景音乐开播与自然曲尾/切换结束统一渐入渐出
+
+2026-12-12，**待用户验收**。在 [music_manager.gd](file:///e:/city-wall/scenes/audio/music_manager.gd) 中补充自然曲尾主动平滑渐出与短曲时长保护：
+- 所有上下文（`MENU`、`DAY_TEMPERATE`、`DAY_SNOW`、`DAY_DESERT`、`NIGHT`）的每首曲目从 `SILENT_DB` 平滑渐入（开始界面 `2.6 s`，世界内 `3.2 s`，短曲不超过曲长 `40%`）；
+- 新增 `_check_natural_end_fades()` 在距曲尾 `NATURAL_END_FADE_OUT_SECONDS = 3.0 s`（提前 `0.08 s` 缓冲归静，短曲不超过曲长 `40%`）自动发起平滑渐出并停止播放器，随即调用 `_schedule_post_track_silence()` 衔接下段安静留白；切场景、切昼夜/生态、暂停/大地图、主基地被毁等中断维持各自平滑渐出不变。见 D-65 与 [A-AUDIO-03](ACCEPTANCE.md#a-audio-03全音乐开播与自然结束平滑渐入渐出)。
+
+## T-POLISH-02：修复未加载区块空洞与全局白色像素 UI 主题
+
+2026-12-12，**待用户验收**。完成以下两项：
+1. **消除展示世界与主世界未加载区块（[menu_showcase_sprite.gdshader](file:///e:/city-wall/scenes/main_menu/menu_showcase_sprite.gdshader)、[menu_world_backdrop.gd](file:///e:/city-wall/scenes/main_menu/menu_world_backdrop.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 新建无 `instance uniform` 的展示精灵着色器 `menu_showcase_sprite.gdshader`（`0` 全局实例缓冲占用），将展示窗口扩至 `8×6 = 48` 块（`VIEW_LEFT/RIGHT/TOP/BOTTOM_CHUNKS = 3/4/3/2`、`MAX_CHUNKS_PER_FRAME = 2`）、放大 CPU 裁剪余量、核心可见区缺失块同步直装并在首帧/复位帧后再次刷新投影与 `reset_physics_interpolation()`；
+   - `ChunkWorld` 调整默认 `view_chunks_per_frame = 2`，计算预载半径时补入 `0.5` 区块玩家偏心余量，并新增 `_screen_chunk_rect()` 对屏幕可见区未就绪区块执行优先级紧急直装（解除单块数据未就绪造成的队列阻塞）与进档完备判定。
+2. **全 UI 统一雪白像素主题与深墨高对比字色（[pixel_atlas.png](file:///e:/city-wall/assets/ui/pixel_atlas.png)、[pixel_theme.tres](file:///e:/city-wall/assets/ui/pixel_theme.tres)、[main_menu.tscn](file:///e:/city-wall/scenes/main_menu/main_menu.tscn)、[main_menu.gd](file:///e:/city-wall/scenes/main_menu/main_menu.gd)、[chunk_world.tscn](file:///e:/city-wall/scenes/chunk_world/chunk_world.tscn)、[base_craft_panel.tscn](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.tscn)、[base_craft_panel.gd](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.gd)、[hotbar.tscn](file:///e:/city-wall/scenes/hotbar/hotbar.tscn)、[hotbar.gd](file:///e:/city-wall/scenes/hotbar/hotbar.gd)、[pause_menu.gd](file:///e:/city-wall/scenes/chunk_world/pause_menu.gd)、[hover_tooltip.gd](file:///e:/city-wall/scenes/chunk_world/hover_tooltip.gd)、[alert_banner.gd](file:///e:/city-wall/scenes/chunk_world/alert_banner.gd)、[time_hud_badge.gd](file:///e:/city-wall/scenes/chunk_world/time_hud_badge.gd)、[world_map_ui.gd](file:///e:/city-wall/scenes/chunk_world/world_map_ui.gd)、[trash_drop_zone.gd](file:///e:/city-wall/scenes/chunk_world/trash_drop_zone.gd)、[inventory_slot_button.gd](file:///e:/city-wall/scenes/chunk_world/inventory_slot_button.gd)）**：
+   - 将包括底部物品栏第 7 行在内的全部界面图集重绘为雪白/珍珠白配深炭灰像素边框（主操作保持冰白配深海蓝描边，危险/警报保持浅红/琥珀白配语义深框，小/大地图维持完全不透明）；将白底面板上的浅色字体与分隔线统一改为深墨灰/高对比深色语义色，浮于画面的标题与物品名/数字保持纯白配深描边。见 D-64 与 [A-POLISH-02](ACCEPTANCE.md#a-polish-02未加载区块修复与全局白色像素-ui)。
+
+## T-MENU-WORLD-01：脚步声 1.5× 精修防重叠、真实移动判定、重导玩家动画与开始界面巡游展示世界
+
+2026-12-11，**待用户验收**。完成以下四项：
+1. **脚步声精修与禁止重叠（[footstep.wav](file:///e:/city-wall/assets/audio/footstep.wav)、[world_audio.gd](file:///e:/city-wall/scenes/audio/world_audio.gd)）**：
+   - 将原 5 步 `footstep.wav` 中步间长空白段裁剪至紧密均匀的 `0.50 s`/步（共 `2.50 s` 无重叠），`WorldAudio` 改以 `footstep_pitch_scale = 1.5` 倍速、`footstep_volume_db = -12.0 dB`（音压再降一半）播放，并设 `max_polyphony = 1` 与播放前状态检查严禁重叠。
+2. **真实物理位移判定移动（[player_controller.gd](file:///e:/city-wall/scenes/player/player_controller.gd)）**：
+   - `_moving` 须同时满足有方向输入与 `get_real_velocity().length_squared() > 4.0`，且 `is_moving()` 严格返回 `_moving and is_physics_processing()`，顶墙原地阻挡或停物理帧时不播脚步、不阻断挖掘。
+3. **重导全部玩家 `.aseprite` 动画（[tools/export_character_idle.py](file:///e:/city-wall/tools/export_character_idle.py)、[assets/characters/player/](file:///e:/city-wall/assets/characters/player/player_sprite_frames.tres)）**：
+   - 依据 `source/*.aseprite` 最新修改全量导出 `idle`、`idle_back`、`walk_front`、`walk_back`、`use_front`、`use_back` 6 套图集、单帧 PNG、JSON 元数据与预览图。
+4. **开始界面接入全新四群系展示世界缓慢右移背景、60s 防溢出渐黑循环与 1:1 抗抖动视口（[chunk_generator.gd](file:///e:/city-wall/scenes/chunk_world/chunk_generator.gd)、[menu_world_backdrop.gd](file:///e:/city-wall/scenes/main_menu/menu_world_backdrop.gd)、[main_menu.gd](file:///e:/city-wall/scenes/main_menu/main_menu.gd)、[main_menu.tscn](file:///e:/city-wall/scenes/main_menu/main_menu.tscn)、[audio_wav_loader.gd](file:///e:/city-wall/scenes/audio/audio_wav_loader.gd)）**：
+   - 将展示世界离屏视口扩大为 `1152×648` 原生 `1:1` 渲染（`camera_zoom = Vector2(1.0, 1.0)`、`MAX_CHUNKS_PER_FRAME = 1` 并经 `LINEAR` `TextureRect` 显示），保留 4 倍大视野同时彻底消除非整数缩放像素闪烁抖动；
+   - 在 `ChunkGenerator` 增加零侵入的 `macro_biome_overrides`，于新展示种子 `20260719` 下以紧凑尺度 `18`、速度 `36 px/s` 在 `60 s` 内连续巡游经过 **森林（主基地光柱）→ 平原 → 雪地（蓝水晶与飘雪）→ 沙漠（铜矿脉与浮沙砂岩）** 全部四个群系；
+   - 精简窗口至 `7×4 = 28` 块并在 60 秒黑屏期等待 `2` 帧先彻底释放旧 GPU 实例再分配重建，解决 `global_shader_parameters_instance_allocate` 缓冲溢出报错与截图中的报错/警告。见 D-63 与 [A-MENU-WORLD-01](ACCEPTANCE.md#a-menu-world-01脚步声精修真实移动重导玩家素材与开始界面展示世界)。
+
+## T-POLISH-01：清零调试警告、蓝色 UI（物品栏不变）、用户三段音效与多弹窗 BGM 淡出
+
+2026-12-11，**待用户验收**。完成以下四项：
+1. **清零全部 Godot 调试警告（[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)、[build_system.gd](file:///e:/city-wall/scenes/chunk_world/build_system.gd)、[logistics_system.gd](file:///e:/city-wall/scenes/chunk_world/logistics_system.gd)、[mining_damage_state.gd](file:///e:/city-wall/scenes/chunk_world/mining_damage_state.gd)、[world_map_system.gd](file:///e:/city-wall/scenes/chunk_world/world_map_system.gd)）**：
+   - 修复变量遮蔽（`tr`、`owner`、`new_structure_id`）、`DamageState.apply_hit` 参数拓宽为 `float` 修复精度收窄、`world_map_system.gd:257` 整数除注解，以及 `_fit_status_readout()` 改用 `offset_bottom` 消除非等锚点 `size` 修改警告。
+2. **UI 配色改为蓝色，底部物品栏保持原色（[pixel_atlas.png](file:///e:/city-wall/assets/ui/pixel_atlas.png)、[pixel_theme.tres](file:///e:/city-wall/assets/ui/pixel_theme.tres)、[hotbar.gd](file:///e:/city-wall/scenes/hotbar/hotbar.gd)、[base_craft_panel.tscn](file:///e:/city-wall/scenes/chunk_world/base_craft_panel.tscn)、[time_hud_badge.gd](file:///e:/city-wall/scenes/chunk_world/time_hud_badge.gd)）**：
+   - 扩展 `pixel_atlas.png` 至 `120×140`，将物品栏原装 3 块九宫格复制到第 7 行供 `HotbarFrame` / `HotbarSlot` / `SelectedHotbarSlot` 独立引用；其余常规界面框体与字体改为深海蓝/天青蓝半透明配色（保持危险/警报红橙与小/大地图不透明不变）。
+3. **接入用户三段音频与去掉拾取音（[world_audio.gd](file:///e:/city-wall/scenes/audio/world_audio.gd)、[audio_wav_loader.gd](file:///e:/city-wall/scenes/audio/audio_wav_loader.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 停用掉落物自动拾取音效；将用户音频 1 制为均匀 5 步循环 `footstep.wav`，在 `WorldAudio` 以 `-6.0 dB` 降低一倍音量、3.0 倍速随角色真实移动循环播放；将用户音频 2、3 解码去空白并高频清脆润色为 `pickaxe_hit.wav` 与 `placement.wav`。
+4. **完善 BGM 淡出入口与再微降夜曲（[music_manager.gd](file:///e:/city-wall/scenes/audio/music_manager.gd)、[main_menu.gd](file:///e:/city-wall/scenes/main_menu/main_menu.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 开始界面打开「新世界」或「加载存档」弹窗、世界内打开暂停菜单或大地图时均先平滑淡出 BGM（关闭或继续游戏后恢复留白抽选）；夜晚伴奏再微降 `-3 dB`（`-6.0`/`-5.0`）。见 D-62 与 [A-POLISH-01](ACCEPTANCE.md#a-polish-01调试警告清零蓝色-ui三段新音效与弹窗-bgm-淡出)。
+
+## T-AUDIO-UI-01：夜晚伴奏减半、更换 OP 与平滑渐出、非地图 UI 半透明化
+
+2026-12-11，**待用户验收**。完成以下调整：
+1. **夜晚伴奏音量减半与更换 OP（[music_manager.gd](file:///e:/city-wall/scenes/audio/music_manager.gd)、[main_menu.gd](file:///e:/city-wall/scenes/main_menu/main_menu.gd)）**：
+   - 将 `Context.NIGHT` 两首曲目 `gain_db` 各自下调 `6.0 dB`（`n_yoru_no_mori = -3.0`、`n_ijigen_kuukan = -2.0`）；
+   - `Context.MENU` 改为播放 `Peritune_Glistening_Ripples.mp3`（`gain_db = -4.5`，2026-12-12 根据缺失资源报错修正文件名，见 A-AUDIO-UI-01）；
+   - 在 `MusicManager` 新增单帧渐变步长上限 `MAX_FADE_STEP_SECONDS = 0.05` 与 `fade_out_for_transition_and_wait(0.95)`，`MainMenu` 创建新世界或加载存档进入世界时先锁定按钮等待 OP 平滑渐出归静再切换至区块世界。
+2. **所有非地图 UI 改为半透明，小地图与大地图保持不透明（[pixel_theme.tres](file:///e:/city-wall/assets/ui/pixel_theme.tres)、[chunk_world.tscn](file:///e:/city-wall/scenes/chunk_world/chunk_world.tscn)、[main_menu.tscn](file:///e:/city-wall/scenes/main_menu/main_menu.tscn)）**：
+   - 在 `pixel_theme.tres` 为 46 个非地图 `StyleBoxTexture` 配置分级半透明 `modulate_color`（外框 `0.68`、提示框 `0.74`、快捷栏 `0.58`、内板与槽位 `0.54`、按钮 `0.70/0.82`），文字与物品图标保持 `1.0` 清晰不透明；
+   - 新增不透明 `MapDialogCard` 变体给大地图窗口 `FullMapOverlay/Card` 使用，连同 `MapFrame`、`MapChip` 与地图画布维持完全不透明；同步减淡各全屏模态遮罩透明度。见 D-61 与 [A-AUDIO-UI-01](ACCEPTANCE.md#a-audio-ui-01夜晚伴奏op-渐出与-ui-半透明)。
+
+## T-AUDIO-02：动态生态昼夜伴奏系统与二次元风格音效重构
+
+2026-12-11，**待用户验收**。完成以下两项：
+1. **全局动态伴奏管理器（[music_manager.gd](file:///e:/city-wall/scenes/audio/music_manager.gd)、[project.godot](file:///e:/city-wall/project.godot)、[main_menu.gd](file:///e:/city-wall/scenes/main_menu/main_menu.gd)、[chunk_world.gd](file:///e:/city-wall/scenes/chunk_world/chunk_world.gd)）**：
+   - 新增 `MusicManager` Autoload（`PROCESS_MODE_ALWAYS` + 双轨池平滑渐入渐出），按场景/昼夜/脚下生态路由 `OP`（仅开始界面）、`A`（森林/平原白天，中概率）、`C`（雪原白天，中概率）、`D`（沙漠白天，低概率）、`N`（全部生态夜晚，`n_yoru_no_mori` 权重 80% / `n_ijigen_kuukan` 权重 20%）。
+   - 加入较长安静留白 + 偶发渐入（`3.2 s`）+ 播完回静，以及切场景（`1.8 s`）/切昼夜或跨曲池生态（`2.6 s`，含边界 2s 防抖）/主基地失守（`2.2 s`）平滑渐弱机制；集中配置单曲 `gain_db`（压低 `a_rainwalk`、`a_soft_day_2`、`a_wish`、`c_pale_warmth`、`d_an_oasis_settlement` 等响度偏高曲目）统一整体响度。
+2. **二次元风格音效重构与伴奏音量匹配（[assets/audio/](file:///e:/city-wall/assets/audio/CREDITS.md)、[audio_wav_loader.gd](file:///e:/city-wall/scenes/audio/audio_wav_loader.gd)、[interface_audio.gd](file:///e:/city-wall/scenes/audio/interface_audio.gd)、[world_audio.gd](file:///e:/city-wall/scenes/audio/world_audio.gd)）**：
+   - 用木琴/钢片琴/风铃/有机击打/晶能弹射谐波自制 5 个 `.wav` 替换原电子 8-bit 音效并删除废弃 `.ogg`；增加 `AudioWavLoader` RIFF/WAVE 安全加载兜底（未重导也能直接播放），将 `InterfaceAudio` 调至 `-6.0 dB`、`WorldAudio` 调至 `-4.0～-6.5 dB` 并加入轻微随机音高起伏以与伴奏听感对齐。见 D-60 与 [A-AUDIO-02](ACCEPTANCE.md#a-audio-02动态生态昼夜伴奏与二次元音效)。
+
 ## T-UI-PIXEL-01：全局像素界面重绘
 
 **待用户验收**。主菜单、存档与输入框、暂停与失败界面、基地三页、快捷栏、地图、时钟、悬停提示、世界状态栏和警报共用《城墙》像素主题。原尺寸像素图集提供切角边框和图标。游戏场景中的血条与弹药条改用共用状态条画法。见 D-59 与 [A-UI-PIXEL-01](ACCEPTANCE.md#a-ui-pixel-01全局像素界面)。

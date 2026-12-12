@@ -125,10 +125,11 @@ func advance(delta: float) -> void:
 			farm.progress -= farm_cycle
 			_dirty_for_save = true
 			if _drop_system != null and tree_farm_wood_output > 0:
+				var footprint := Rect2i(root, Vector2i(2, 2))
 				var out_cell := root
 				if _pick_drop_cell_fn.is_valid():
-					out_cell = _pick_drop_cell_fn.call(Rect2i(root, Vector2i(2, 2)))
-				_drop_system.spawn_drop(out_cell, WOOD_ITEM as ItemDefinition, tree_farm_wood_output)
+					out_cell = _pick_drop_cell_fn.call(footprint)
+				_drop_system.spawn_production_drop(footprint, out_cell, WOOD_ITEM as ItemDefinition, tree_farm_wood_output)
 		var next_stage := _compute_stage(farm, farm_cycle)
 		if next_stage != prev_stage:
 			_dirty_for_save = true

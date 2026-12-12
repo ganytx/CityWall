@@ -39,7 +39,8 @@ func close_menu() -> void:
 ## 在卡片内反馈手动保存或错误信息；is_error 为 true 时用暖红色提醒。
 func show_status(message: String, is_error: bool = false) -> void:
 	status_label.text = message
-	var col := Color(0.95, 0.48, 0.42, 1.0) if is_error else Color(0.55, 0.92, 0.72, 1.0)
+	# 保存结果覆盖默认标签色，成功和失败分别沿用工坊的绿色和红色。
+	var col := get_theme_color(&"bad", &"CityWallSkin") if is_error else get_theme_color(&"good", &"CityWallSkin")
 	status_label.add_theme_color_override("font_color", col)
 	status_label.visible = not message.is_empty()
 

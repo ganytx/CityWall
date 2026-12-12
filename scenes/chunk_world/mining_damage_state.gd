@@ -42,14 +42,14 @@ func get_wear() -> Vector4:
 	return _wear_after_hit * ((max_health - get_health()) / previous_loss)
 
 
-func apply_hit(damage: int, hit_cell: Vector2i) -> void:
+func apply_hit(damage: float, hit_cell: Vector2i) -> void:
 	var wear := get_wear()
 	var local := hit_cell - placement.cells.position
 	# 着色器只有四个命中分量。对超过 2×2 的占地也限制索引，避免运行时越界。
 	var index := clampi(local.y, 0, 1) * 2 + clampi(local.x, 0, 1)
 	_health_after_hit = maxf(0.0, get_health() - damage)
 	_elapsed_since_hit = 0.0
-	wear[index] += float(damage) / max_health
+	wear[index] += damage / float(max_health)
 	_wear_after_hit = wear
 
 

@@ -49,12 +49,12 @@ func _set_drag_over(active: bool) -> void:
 func _draw() -> void:
 	var cx := floorf(size.x * 0.5)
 	var icon := get_theme_icon(&"trash", &"CityWallSkin")
-	var tint := Color("#ffd5c9") if _drag_over else Color.WHITE
+	var tint := get_theme_color(&"bad", &"CityWallSkin") if _drag_over else Color.WHITE
 	draw_texture(icon, Vector2(cx - 7, 8), tint)
 
 	var font := ThemeDB.fallback_font
 	if font != null:
 		var caption := "松手销毁" if _drag_over else "垃圾桶"
-		var text_c := Color(1.0, 0.80, 0.74, 1.0) if _drag_over else Color(0.76, 0.78, 0.78, 0.95)
+		var text_c := get_theme_color(&"danger", &"CityWallSkin") if _drag_over else get_theme_color(&"muted", &"CityWallSkin")
 		var text_w := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_string(font, Vector2(cx - text_w * 0.5, size.y - 6.0), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_c)

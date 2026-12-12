@@ -15,9 +15,10 @@ uniform vec4 light_shade_tint : source_color = vec4(0.70, 0.82, 0.92, 1.0);
 uniform float normal_strength : hint_range(0.0, 1.0) = 0.85;
 // 将直立精灵像素相对脚底的屏幕高度按比例映射到 LIGHT_VERTEX.z，与 PointLight2D.height 量纲匹配。
 uniform float upright_height_scale : hint_range(0.0, 1.0) = 0.45;
-// 共用贴图的物件各自保管受损值。四个分量对应占地的左上、右上、左下、右下格。
-instance uniform vec4 mining_wear = vec4(0.0);
-instance uniform vec4 mining_anchors = vec4(0.0);
+// 未受损精灵共用零磨损材质。受损时由 MiningSystem 按需复制材质，避免所有树草
+// 都占用渲染器的全局实例参数池。四个分量依次为左上、右上、左下、右下。
+uniform vec4 mining_wear = vec4(0.0);
+uniform vec4 mining_anchors = vec4(0.0);
 uniform float mining_darkness : hint_range(0.0, 0.85) = 0.78;
 varying vec2 local_uv;
 varying float root_y;

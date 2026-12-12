@@ -85,13 +85,14 @@ func _refresh_display() -> void:
 	var tier_style := TIER_STYLES[active_tier]
 	if theme_type_variation != tier_style:
 		theme_type_variation = tier_style
-	var text_col := Color(0.84, 0.84, 0.98, 1.0)
+	# 警报等级沿用原有顺序。夜色、金色、橙色和珊瑚红分别配合四种深底，闪烁不改变字色。
+	var text_col := get_theme_color(&"night", &"CityWallSkin")
 	if active_tier == 1:
-		text_col = Color(1.0, 0.90, 0.48, 1.0)
+		text_col = get_theme_color(&"accent", &"CityWallSkin")
 	elif active_tier == 2:
-		text_col = Color(1.0, 0.68, 0.36, 1.0)
+		text_col = get_theme_color(&"ember", &"CityWallSkin")
 	elif active_tier == 3:
-		text_col = Color(1.0, 0.62, 0.59, 1.0)
+		text_col = get_theme_color(&"bad", &"CityWallSkin")
 	# 最高级仍然闪烁。只调本节点的面板亮度，文字只受原有的结束淡出影响。
 	self_modulate.a = 0.72 + 0.28 * absf(sin(_flash_time * 7.0)) if active_tier == 3 else 1.0
 	_label.add_theme_color_override("font_color", text_col)
