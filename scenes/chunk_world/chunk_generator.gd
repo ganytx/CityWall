@@ -45,7 +45,7 @@ enum DepositKind { NONE = 0, COPPER_ORE = 1, BLUE_CRYSTAL = 2 }
 enum Channel { OPENING = 11, PATCH = 12, DETAIL = 13, TREE_X = 21, TREE_Y = 22,
 	TREE_PRESENCE = 23, TREE_SIZE = 24, TREE_ART = 25, GRASS_PRESENCE = 31, GRASS_ART = 32,
 	ROCK_PRESENCE = 41, ROCK_OFFSET = 42, ROCK_SIZE = 43, ROCK_ART = 44,
-	COPPER_PRESENCE = 51, COPPER_SHAPE = 52, CRYSTAL_PRESENCE = 53, CRYSTAL_POS = 54,
+	COPPER_PRESENCE = 51, COPPER_SHAPE = 52, CRYSTAL_PRESENCE = 53, CRYSTAL_POS = 54, SNOW_CRYSTAL_EXTRA = 55,
 	BIOME_WARP_X = 61, BIOME_WARP_Y = 62, BIOME_WARP_FINE_X = 63, BIOME_WARP_FINE_Y = 64,
 	BIOME_SITE_X = 65, BIOME_SITE_Y = 66, BIOME_KIND = 67, BIOME_NEIGHBOR_ORDER = 68 }
 
@@ -59,6 +59,8 @@ class Chunk:
 	var biome_mask_bytes := PackedByteArray()
 	var cell_weights := PackedColorArray()
 	var deposits := PackedByteArray()
+	# 新生成区块启用第二个雪地候选点。旧区块读档时由可选字段决定，避免在旧建筑里长出矿点。
+	var extra_snow_crystals: bool = true
 	# 石头整块归属单一区块。存档保存根格记录，读取时重建下面的本地占格索引。
 	var rock_index := PackedByteArray()
 	var rocks: Array[Layout.Placement] = []
@@ -132,6 +134,7 @@ var desert_copper_chance: float = 0.34
 var forest_crystal_chance: float = 0.04
 var plains_crystal_chance: float = 0.06
 var snow_crystal_chance: float = 0.58
+var snow_crystal_density_multiplier: float = 2.0
 ## 可选宏观生态覆盖表（供只读展示世界精确编排巡游路径，正式世界留空不受任何影响）。
 var macro_biome_overrides: Dictionary[Vector2i, int] = {}
 
@@ -653,7 +656,7 @@ func deposit_at(world_cell: Vector2i, data: Chunk = null) -> int:
 		if copper_chance > 0.0 and _unit(group, Channel.COPPER_PRESENCE) < copper_chance:
 			return DepositKind.COPPER_ORE
 
-	# 蓝水晶按 16×16 区块生成 1 格，主产于雪地，其余生态按各自概率分布。
+	# 保留原候选的位置和采样通道，雪地追加候选使用独立的出现概率。
 	var chunk_coord := cell_to_chunk(world_cell)
 	var pos_roll := _word(chunk_coord, Channel.CRYSTAL_POS)
 	var lx := 2 + (pos_roll % 12)
@@ -663,6 +666,14 @@ func deposit_at(world_cell: Vector2i, data: Chunk = null) -> int:
 		var crystal_chance := _crystal_chance_for_biome(biome_id_at(crystal_cell))
 		if crystal_chance > 0.0 and _unit(chunk_coord, Channel.CRYSTAL_PRESENCE) < crystal_chance:
 			return DepositKind.BLUE_CRYSTAL
+	# 沿 X 平移半个候选区域并回绕，保证两点不重合，同时维持相同的位置分布。
+	# 两个候选都先经过出生区和铜矿判定，追加矿点只在自身所属生态为雪地时生成。
+	if data == null or data.extra_snow_crystals:
+		var extra_cell := chunk_coord * SIDE + Vector2i(2 + ((lx - 2 + 6) % 12), ly)
+		if world_cell == extra_cell and biome_id_at(extra_cell) == BiomeId.SNOW:
+			var extra_chance := snow_crystal_chance * clampf(snow_crystal_density_multiplier - 1.0, 0.0, 1.0)
+			if _unit(chunk_coord, Channel.SNOW_CRYSTAL_EXTRA) < extra_chance:
+				return DepositKind.BLUE_CRYSTAL
 	return DepositKind.NONE
 
 

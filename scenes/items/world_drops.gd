@@ -336,16 +336,20 @@ func begin_base_absorb_in_rect(
 	return started
 
 
-## 从矩形区域（如运输装置周围 3×3）内吸取 1 件可被物流装置采集的掉落物；若处于玩家优先拾取范围内则主动让给玩家。
+## 利用格索引查找掉落物。指定半径时，按区域中心与物品实际地面位置的距离筛选；
+## 未指定半径的中继站沿用矩形判定。两者都给能捡到物品的玩家让行。
 func take_one_in_rect(
 	area: Rect2i,
 	min_age: float,
 	player_ground_pos: Vector2 = Vector2(INF, INF),
 	player_priority_radius: float = 0.0,
-	player_inventory: Inventory = null
+	player_inventory: Inventory = null,
+	pickup_radius_px: float = 0.0
 ) -> ItemDefinition:
 	if not area.has_area():
 		return null
+	var center_ground := (Vector2(area.position) + Vector2(area.size) * 0.5) * CELL_SIZE
+	var radius_sq := pickup_radius_px * pickup_radius_px
 	var priority_sq := player_priority_radius * player_priority_radius
 	var check_player := player_priority_radius > 0.0 and player_inventory != null and is_finite(player_ground_pos.x)
 	var candidate_ids := _collect_candidate_ids_in_rect(area.grow(1))
@@ -354,8 +358,10 @@ func take_one_in_rect(
 		if entity == null or entity.ignore_logistics or entity.absorbing_to_base or entity.age < min_age or entity.merge_target_id > 0:
 			continue
 		var ground_pos := get_entity_ground_pos(entity)
-		var ground_cell := _ground_to_cell(ground_pos)
-		if not area.has_point(entity.cell) and not area.has_point(ground_cell):
+		if pickup_radius_px > 0.0:
+			if center_ground.distance_squared_to(ground_pos) > radius_sq:
+				continue
+		elif not area.has_point(entity.cell) and not area.has_point(_ground_to_cell(ground_pos)):
 			continue
 		# 定向产物只在玩家实际能拾取的半径内让行，避免玩家站在 24～40 px 之间时两边都不收。
 		# 普通掉落继续保留原有的提前避让距离，背包已满时一律交给物流。

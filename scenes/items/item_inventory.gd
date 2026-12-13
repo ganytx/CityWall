@@ -102,6 +102,20 @@ func resize_slots(new_size: int) -> Array[Stack]:
 	return overflow
 
 
+## 升级时先克隆槽位并逐项扣料，任何一项不足都不会改动真实仓库。
+## 仅允许原容量或扩容。写盘成功后由调用者统一提交，避免多次 changed 触发中间存档。
+func preview_upgrade(costs: Dictionary[StringName, int], new_size: int) -> Dictionary:
+	if new_size < slots.size():
+		return {}
+	var retained := _clone_slots(slots)
+	for id: StringName in costs:
+		if costs[id] <= 0 or _consume_from_copy(retained, id, costs[id]) != 0:
+			return {}
+	if retained.resize(new_size) != OK:
+		return {}
+	return {"retained": retained, "serialized": _serialize_slots(retained)}
+
+
 ## 只读预演扩/缩容后的槽位副本与溢出列表，不改动当前库存，供建造事务在写盘前生成提交快照。
 func preview_resize_slots(new_size: int) -> Dictionary:
 	var target_size := maxi(0, new_size)

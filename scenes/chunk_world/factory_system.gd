@@ -3,6 +3,7 @@ extends RefCounted
 ## 以及防御设施（机枪塔，弹容量 10、可旋转炮头、自动装填与对外射击接口）。
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const PowerSystem = preload("res://scenes/chunk_world/power_system.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const Inventory = preload("res://scenes/items/item_inventory.gd")
@@ -39,6 +40,8 @@ class TurretState:
 	var sweep_phase: float = 0.0
 	var fire_cooldown: float = 0.0
 	var engaged: bool = false
+	# 覆盖是从基地清单派生的状态，不写存档。建造、读档和领土变动时更新。
+	var in_territory: bool = true
 
 
 class RepairLink:
@@ -85,6 +88,7 @@ var _lines_node: Node2D
 var _ground_wires_node: Node2D
 var _projection: WorldProjection
 var _power_system: PowerSystem
+var _territory_system: TerritorySystem
 var _base_inventory: Inventory
 var _local_ground_fn: Callable
 var _get_damaged_walls_fn: Callable
@@ -117,12 +121,14 @@ func configure(
 	get_damaged_walls_fn: Callable,
 	repair_wall_fn: Callable,
 	sync_turret_visual_fn: Callable,
+	territory_system: TerritorySystem,
 	sync_factory_visual_fn: Callable = Callable(),
 	is_cell_active_fn: Callable = Callable()
 ) -> void:
 	_lines_node = lines_node
 	_projection = projection
 	_power_system = power_system
+	_territory_system = territory_system
 	_base_inventory = base_inventory
 	_local_ground_fn = local_ground_fn
 	_get_damaged_walls_fn = get_damaged_walls_fn
@@ -155,6 +161,19 @@ func invalidate_wire_paths() -> void:
 	_wire_paths_dirty = true
 	if _ground_wires_node != null:
 		_ground_wires_node.queue_redraw()
+
+
+## 领土变化只刷新派生状态。离屏机枪也保留弹药，重获覆盖后就能恢复索敌和供弹。
+func on_territory_changed() -> void:
+	for t: TurretState in _turrets.values():
+		t.in_territory = _turret_has_territory(t.cell)
+		if not t.in_territory:
+			t.engaged = false
+	invalidate_wire_paths()
+
+
+func _turret_has_territory(cell: Vector2i) -> bool:
+	return _territory_system == null or _territory_system.allows_device_operation(cell, SID_MACHINE_GUN)
 
 
 func is_factory_powered(root: Vector2i) -> bool:
@@ -192,6 +211,7 @@ func register_structure(root: Vector2i, structure_id: int) -> void:
 		if not _turrets.has(root):
 			var t := TurretState.new()
 			t.cell = root
+			t.in_territory = _turret_has_territory(root)
 			t.sweep_phase = float((root.x * 73 + root.y * 139) & 0xff) * 0.025
 			t.aim_angle = 0.35 * sin(t.sweep_phase)
 			_turrets[root] = t
@@ -291,7 +311,7 @@ func get_bullet_factory_targets(factory_root: Vector2i) -> Array[Vector2i]:
 	var rect := supply_rect_for_factory(factory_root)
 	var result: Array[Vector2i] = []
 	for cell: Vector2i in _turrets:
-		if rect.has_point(cell):
+		if _turrets[cell].in_territory and rect.has_point(cell):
 			result.append(cell)
 	result.sort()
 	return result
@@ -395,8 +415,8 @@ func advance(delta: float) -> void:
 
 	for cell: Vector2i in _turrets:
 		var t: TurretState = _turrets[cell]
-		var powered := _power_system != null and _power_system.is_powered(cell)
-		if powered and t.ammo > 0 and not t.engaged:
+		# 机枪只看弹药，子弹厂仍需通电生产与补给。
+		if t.in_territory and t.ammo > 0 and not t.engaged:
 			t.sweep_phase = fmod(t.sweep_phase + delta * turret_sweep_speed, TAU)
 			t.aim_angle = 0.48 * sin(t.sweep_phase)
 		_sync_single_turret_visual(t)
@@ -430,7 +450,7 @@ func advance(delta: float) -> void:
 			_ground_wires_node.queue_redraw()
 
 
-## 推进机枪塔自动索敌与开火：通电且弹药充足时在逻辑世界坐标系下锁定射程内最近暗影并消耗 1 发子弹。
+## 推进机枪塔自动索敌与开火：有弹药时在逻辑世界坐标系下锁定射程内最近暗影并消耗 1 发子弹。
 func advance_turret_combat(delta: float, find_target_fn: Callable, damage_enemy_fn: Callable, on_shot_fn: Callable = Callable()) -> void:
 	if not find_target_fn.is_valid() or not damage_enemy_fn.is_valid():
 		return
@@ -438,9 +458,11 @@ func advance_turret_combat(delta: float, find_target_fn: Callable, damage_enemy_
 	var cooldown_step := maxf(0.08, turret_fire_interval)
 	for cell: Vector2i in _turrets:
 		var t: TurretState = _turrets[cell]
+		if not t.in_territory:
+			continue
 		if t.fire_cooldown > 0.0:
 			t.fire_cooldown = maxf(0.0, t.fire_cooldown - delta)
-		if t.ammo <= 0 or _power_system == null or not _power_system.is_powered(cell):
+		if t.ammo <= 0:
 			t.engaged = false
 			continue
 		var gun_world_ground := (Vector2(cell) + Vector2(0.5, 0.5)) * CELL_SIZE
@@ -462,12 +484,10 @@ func advance_turret_combat(delta: float, find_target_fn: Callable, damage_enemy_
 		_sync_single_turret_visual(t)
 
 
-## 为后续怪物战斗预留的机枪塔开火接口：通电且有弹时转向目标逻辑像素并消耗 1 发子弹。
+## 为后续怪物战斗预留的机枪塔开火接口：有弹时转向目标逻辑像素并消耗 1 发子弹。
 func try_fire_at(cell: Vector2i, target_ground: Vector2) -> bool:
 	var t: TurretState = _turrets.get(cell)
-	if t == null or t.ammo <= 0:
-		return false
-	if _power_system == null or not _power_system.is_powered(cell):
+	if t == null or not t.in_territory or t.ammo <= 0:
 		return false
 	var gun_ground: Vector2 = _local_ground_fn.call(cell) + Vector2(0.5, 0.5) * CELL_SIZE
 	t.aim_angle = (target_ground - gun_ground).angle()
@@ -486,32 +506,27 @@ func get_debug_text(root: Vector2i) -> String:
 	var f: FactoryState = _factories.get(root)
 	if f != null:
 		var powered_now := is_factory_powered(root)
-		var state_note := "供电运行中(右键暂停)"
-		if not powered_now:
-			state_note = "未通电且已手动停产" if f.paused else "未通电(已自动暂停 · 重新接电后自动继续)"
+		var state_note := "运行中"
+		if _power_system != null and _power_system.is_outside_operating_area(root):
+			state_note = "领土外 · 停机"
+		elif not powered_now:
+			state_note = "未通电 · 已停产" if f.paused else "未通电 · 已暂停"
 		elif f.paused:
-			state_note = "已手动停产(右键恢复)"
+			state_note = "已停产"
 		if f.kind == SID_BULLET_FACTORY:
 			var linked := get_bullet_factory_targets(root).size()
-			return "%s · 子弹库存 %d/%d · 连接机枪 %d · 蓝线范围 %d×%d格" % [
-				state_note, f.buffer, bullet_buffer_max, linked,
-				maxi(2, factory_supply_chunks_side) * Generator.SIDE,
-				maxi(2, factory_supply_chunks_side) * Generator.SIDE,
-			]
-		return "%s · 砖块库存 %d/%d · 修复范围 %d×%d格" % [
-			state_note, f.buffer, brick_buffer_max,
-			maxi(2, factory_supply_chunks_side) * Generator.SIDE,
-			maxi(2, factory_supply_chunks_side) * Generator.SIDE,
-		]
+			return "%s · 子弹 %d/%d · 机枪 %d" % [state_note, f.buffer, bullet_buffer_max, linked]
+		return "%s · 砖块 %d/%d" % [state_note, f.buffer, brick_buffer_max]
 	var t: TurretState = _turrets.get(root)
 	if t != null:
-		return "弹药 %d/%d" % [t.ammo, maxi(1, machine_gun_max_ammo)]
+		var ammo_note := "弹药 %d/%d" % [t.ammo, maxi(1, machine_gun_max_ammo)]
+		return ammo_note if t.in_territory else "领土外 · 停机 · " + ammo_note
 	if _active_stone_walls.has(root):
 		if _unprotected_walls.has(root):
-			return "未保护状态(砖厂不会修复 · 右键开启保护)"
+			return "未保护"
 		if is_wall_covered_by_brick_factory(root):
-			return "受砖厂保护(自动修复 · 右键取消保护)"
-		return "允许受保护(附近无通电运行砖厂 · 右键取消保护)"
+			return "受砖厂保护"
+		return "可受保护"
 	return ""
 
 
@@ -664,6 +679,7 @@ func deserialize(data: Dictionary) -> bool:
 		t.ammo = clampi(int(entry.get("ammo", 0)), 0, maxi(1, machine_gun_max_ammo))
 		t.aim_angle = float(entry.get("aim_angle", 0.0))
 		t.sweep_phase = float((t.cell.x * 73 + t.cell.y * 139) & 0xff) * 0.025
+		t.in_territory = _turret_has_territory(t.cell)
 		_turrets[t.cell] = t
 	for cell_v: Variant in w_raw:
 		if not cell_v is Array or cell_v.size() != 2:
@@ -713,8 +729,7 @@ func _spawn_pulse(from_cell: Vector2i, from_off: Vector2, to_cell: Vector2i, to_
 func _sync_single_turret_visual(t: TurretState) -> void:
 	if not _sync_turret_visual_fn.is_valid():
 		return
-	var powered := _power_system != null and _power_system.is_powered(t.cell)
-	_sync_turret_visual_fn.call(t.cell, t.aim_angle, t.ammo, maxi(1, machine_gun_max_ammo), powered)
+	_sync_turret_visual_fn.call(t.cell, t.aim_angle, t.ammo, maxi(1, machine_gun_max_ammo))
 
 
 func _sync_single_factory_visual(f: FactoryState) -> void:

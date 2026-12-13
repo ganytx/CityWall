@@ -10,6 +10,7 @@ const LogisticsSystem = preload("res://scenes/chunk_world/logistics_system.gd")
 const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const FarmingSystem = preload("res://scenes/chunk_world/farming_system.gd")
 const FactorySystem = preload("res://scenes/chunk_world/factory_system.gd")
+const Progression = preload("res://scenes/chunk_world/progression_system.gd")
 const StructureCatalog = preload("res://scenes/chunk_world/structure_catalog.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
@@ -36,7 +37,7 @@ signal pickaxe_hit(cell: Vector2i)
 
 ## 由 ChunkWorld 在启用交互前同步，挖掘、建造和基地共用场景的配置。
 var interaction_range_cells: float
-var pickaxe_damage: int = 5
+var pickaxe_damage: float = 5.0
 var grass_health: int = 5
 var small_tree_health: int = 20
 var large_tree_health: int = 50
@@ -45,10 +46,9 @@ var large_rock_health: int = 40
 var stone_wall_health: int = 80
 var floor_health: int = 10
 var extractor_health: int = 12
-var generator_health: int = 15
-var tesla_coil_health: int = 10
-var transporter_health: int = 8
-var relay_health: int = 10
+## 世界主控按电力和物流各自的类别等级设置耐久，同类设施共享上限。
+var power_network_health: int
+var logistics_network_health: int
 var sapling_health: int = 5
 var tree_farm_health: int = 15
 var sub_base_health: int = 160
@@ -211,13 +211,13 @@ func get_structure_profile(structure_id: int) -> Dictionary:
 		BuildSystem.StructureId.EXTRACTOR:
 			return {"max_health": extractor_health, "tint": Color(0.76, 0.49, 0.30)}
 		BuildSystem.StructureId.GENERATOR:
-			return {"max_health": generator_health, "tint": Color(0.45, 0.78, 0.92)}
+			return {"max_health": power_network_health, "tint": Color(0.45, 0.78, 0.92)}
 		BuildSystem.StructureId.TESLA_COIL:
-			return {"max_health": tesla_coil_health, "tint": Color(0.78, 0.56, 0.34)}
+			return {"max_health": power_network_health, "tint": Color(0.78, 0.56, 0.34)}
 		BuildSystem.StructureId.TRANSPORTER:
-			return {"max_health": transporter_health, "tint": Color(0.78, 0.52, 0.30)}
+			return {"max_health": logistics_network_health, "tint": Color(0.78, 0.52, 0.30)}
 		BuildSystem.StructureId.RELAY:
-			return {"max_health": relay_health, "tint": Color(0.95, 0.76, 0.32)}
+			return {"max_health": logistics_network_health, "tint": Color(0.95, 0.76, 0.32)}
 		BuildSystem.StructureId.SAPLING:
 			return {"max_health": sapling_health, "tint": Color(0.45, 0.76, 0.35)}
 		BuildSystem.StructureId.TREE_FARM:
@@ -293,6 +293,18 @@ func sync_structure_wear_on_load(view: BuildSystem.StructureView) -> void:
 	var damage: DamageState = _damage_states.get(view.cell)
 	if damage != null and damage.target_kind == TargetKind.STRUCTURE and damage.target_id == view.structure_id:
 		_apply_mining_wear(view.sprite, damage)
+
+
+## 仅在该类别的等级和材料存档成功后调用。伤势按世界根格记录，离屏设施也能恢复。
+## 回满只清除耐久损失、血条和受损材质，不重建设施，不清空库存、生产进度或维修偏好。
+func restore_upgraded_group(group: String) -> void:
+	for root: Vector2i in _damage_states.keys():
+		var damage := _damage_states[root]
+		if damage.target_kind != TargetKind.STRUCTURE or Progression.GROUP.get(damage.target_id) != group:
+			continue
+		damage.apply_heal(float(damage.max_health))
+		_refresh_damage_view(root, damage)
+		_forget_damage(root)
 
 
 ## 石墙受击时登记类型，拆除时清理。砖厂直接按逻辑坐标查询，远处的伤墙也能修，不触发读盘。
@@ -498,24 +510,22 @@ func format_target_debug(target_cell: Vector2i) -> String:
 	var deposit := _build_system.get_deposit_view(target_cell)
 	if deposit != null:
 		if deposit.kind == Generator.DepositKind.COPPER_ORE:
-			return "\n目标格 %s   铜矿脉（开采器 2/3石 1/3铜；手挖必出铜）" % target_cell
-		return "\n目标格 %s   蓝水晶（可建发电机，镐击一次永久破碎）" % target_cell
+			return "\n目标格 %s   铜矿脉" % target_cell
+		return "\n目标格 %s   蓝水晶" % target_cell
 	if _territory_system != null and not _territory_system.is_rect_in_territory(Rect2i(target_cell, Vector2i.ONE)):
-		return "\n目标格 %s   领地外（仅可建分基地、开采机、物流与电力装置）" % target_cell
+		return "\n目标格 %s   领地外" % target_cell
 	var held := _hotbar.get_selected_item()
 	var held_sid := BuildSystem.structure_id_for_item(held)
 	if held_sid == BuildSystem.StructureId.SUB_BASE:
 		var c_state := _build_system.get_cell_state(target_cell)
 		if c_state["floor_id"] == BuildSystem.FloorId.NONE:
-			return "\n目标格 %s   分基地需先铺设 1 格地板" % target_cell
+			return "\n目标格 %s   需先铺地板" % target_cell
 	if BuildSystem.is_factory_structure(held_sid):
 		var fp := Rect2i(target_cell, Vector2i(2, 2))
 		if _territory_system != null and not _territory_system.is_rect_in_factory_zone(fp):
-			return "\n目标格 %s   超出基地工厂区（需位于主/分基地周边 %d×%d 区块内）" % [
-				target_cell, _territory_system.factory_chunks_side, _territory_system.factory_chunks_side
-			]
+			return "\n目标格 %s   超出工厂区" % target_cell
 		if not _build_system.has_full_floor_pad(BuildSystem.factory_floor_pad_rect(target_cell)):
-			return "\n目标格 %s   缺少 4×4 地板（工厂需建于 4×4 已铺地板中心）" % target_cell
+			return "\n目标格 %s   缺少 4×4 地板" % target_cell
 	return ""
 
 
@@ -763,7 +773,8 @@ func _apply_mine_damage(
 		_forget_damage(_swing_root)
 		damage = null
 	var health := damage.get_health() if damage != null else float(maximum)
-	if health <= pickaxe_damage:
+	# 非整数镐击可能留下浮点误差。理论上刚好清空耐久时，这一击就破坏目标。
+	if health <= pickaxe_damage or is_equal_approx(health, pickaxe_damage):
 		if not on_destroy.call():
 			_mining_held = false
 			return
@@ -883,7 +894,7 @@ func _apply_mining_wear(sprite: Sprite2D, damage: DamageState) -> void:
 		sprite.set_meta(&"intact_material", material)
 		material = material.duplicate() as ShaderMaterial
 		sprite.material = material
-		# 副本也要随昼夜、相机和 F2/F4 切换更新。初次命中可能发生在本帧相机同步之后。
+		# 副本也要随昼夜、相机和 F4 切换更新。初次命中可能发生在本帧相机同步之后。
 		_visuals.register_sprite_material(material, _projection.perspective_strength)
 		material.set_shader_parameter("view_center", _projection.view_center)
 		material.set_shader_parameter("view_height", _projection.view_height)

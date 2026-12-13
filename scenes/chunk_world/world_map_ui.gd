@@ -217,11 +217,11 @@ func _update_hover_target(mouse_pos: Vector2) -> void:
 	if not _hovered_base.is_empty():
 		var name_str := String(_hovered_base["name"])
 		if not bool(_current_base_info.get("valid", false)):
-			hover_status_changed.emit("%s · 需在主基地柱内或分基地 3 格内方可传送" % name_str)
+			hover_status_changed.emit("%s · 站到主基地柱内或靠近分基地传送" % name_str)
 		elif String(_hovered_base["id"]) == String(_current_base_info.get("id", "")):
-			hover_status_changed.emit("%s · 当前所在基地" % name_str)
+			hover_status_changed.emit("%s · 当前位置" % name_str)
 		else:
-			hover_status_changed.emit("%s · 左键点击传送至此基地" % name_str)
+			hover_status_changed.emit("%s · 左键传送" % name_str)
 	elif _hover_pixel_ready and not _hovered_pixel.is_empty():
 		hover_status_changed.emit(_format_pixel_status(_hovered_pixel))
 	else:
@@ -230,7 +230,8 @@ func _update_hover_target(mouse_pos: Vector2) -> void:
 
 
 static func _format_pixel_status(info: Dictionary) -> String:
-	return "[%s] %s · %s" % [String(info["category"]), String(info["name"]), String(info["hint"])]
+	# 浮窗已经显示名称、坐标和说明，顶栏只保留类别，避免在地图标题区重复整段文字。
+	return String(info["category"])
 
 
 func _cell_to_screen(cell_pos: Vector2) -> Vector2:
@@ -341,7 +342,7 @@ func _draw() -> void:
 			var cell_center := cell_tl + Vector2(_zoom, _zoom) * 0.5
 			draw_rect(Rect2(cell_center - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(1.0, 0.92, 0.45, 0.72), false, 1.0)
 		if font != null:
-			var title_text := "[%s] %s  (%d, %d)" % [String(_hovered_pixel["category"]), String(_hovered_pixel["name"]), h_cell.x, h_cell.y]
+			var title_text := "%s  (%d, %d)" % [String(_hovered_pixel["name"]), h_cell.x, h_cell.y]
 			var hint_text := String(_hovered_pixel["hint"])
 			var title_w := font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			var hint_w := font.get_string_size(hint_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x

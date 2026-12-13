@@ -12,7 +12,8 @@ const CELL_SIZE: float = float(Generator.CELL_SIZE)
 const MAIN_BASE_TELEPORT_RECT := Rect2i(-4, -3, 8, 6)
 
 ## 以每座基地为中心划定的领地边长（单位：区块，1 区块 = 16 格）。默认 3×3 区块（48×48 格）。
-var territory_chunks_side: int = 3
+const DEFAULT_TERRITORY_CHUNKS_SIDE: int = 3
+var territory_chunks_side: int = DEFAULT_TERRITORY_CHUNKS_SIDE
 ## 步 2 预留的每座基地周边工厂可建区边长（单位：区块）。默认 2×2 区块（32×32 格）。
 var factory_chunks_side: int = 2
 ## 分基地无柱子，玩家走近其外扩该格数以内即可作为传送出发区（默认 3 格）。
@@ -72,9 +73,48 @@ func get_all_territory_rects() -> Array[Rect2i]:
 	return _build_centered_rects(side_cells)
 
 
+## 以覆盖的地面格数计面积。同一行从左向右合并区间，只加超出已覆盖右缘的宽度。
+## 计算与探索状态无关，适用于领地重叠、相邻或远离的飞地。HUD 只在基地变更时调用。
+func get_territory_area() -> int:
+	return _covered_area(get_all_territory_rects())
+
+
+## 主基地矩形是列表首项。平移至候选分基地，在建造事务写盘前预览并集面积。
+func preview_expanded_territory_area(cell: Vector2i) -> int:
+	var rects := get_all_territory_rects()
+	var candidate := rects[0]
+	candidate.position += cell
+	rects.append(candidate)
+	return _covered_area(rects)
+
+
+static func _covered_area(rects: Array[Rect2i]) -> int:
+	rects.sort_custom(func(a: Rect2i, b: Rect2i) -> bool: return a.position.x < b.position.x)
+	var row_ends: Dictionary[int, int] = {}
+	var area := 0
+	for rect: Rect2i in rects:
+		for y in range(rect.position.y, rect.end.y):
+			var previous_end := int(row_ends.get(y, rect.position.x))
+			var uncovered_start := maxi(previous_end, rect.position.x)
+			if rect.end.x > uncovered_start:
+				area += rect.end.x - uncovered_start
+				row_ends[y] = rect.end.x
+	return area
+
+
 func get_all_factory_rects() -> Array[Rect2i]:
 	var side_cells := maxi(1, factory_chunks_side) * Generator.SIDE
 	return _build_centered_rects(side_cells)
+
+
+## 运行时也检查整块设备占地。工厂同时需要工厂区，和放置时的领土条件一致。
+## 地板、墙门等没有运行循环，调用方只对会工作或耗电的设备使用此检查。
+func allows_device_operation(root: Vector2i, structure_id: int) -> bool:
+	if can_place_structure_outside_territory(structure_id):
+		return true
+	var footprint := Rect2i(root, StructureCatalog.footprint_size(structure_id))
+	return is_rect_in_territory(footprint) and (
+		not StructureCatalog.is_factory(structure_id) or is_rect_in_factory_zone(footprint))
 
 
 func is_rect_in_territory(footprint: Rect2i) -> bool:

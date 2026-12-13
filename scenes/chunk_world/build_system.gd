@@ -811,11 +811,11 @@ func update_farm_stage_visual(root: Vector2i, stage: int) -> void:
 
 
 ## 更新机枪塔旋转炮头角度与紧凑弹药进度条。
-func update_turret_visual(cell: Vector2i, aim_angle: float, ammo: int, max_ammo: int, powered: bool) -> void:
+func update_turret_visual(cell: Vector2i, aim_angle: float, ammo: int, max_ammo: int) -> void:
 	var view := get_root_structure_view(cell)
 	if view == null or view.turret_head == null:
 		return
-	view.turret_head.call("set_state", aim_angle, ammo, max_ammo, powered)
+	view.turret_head.call("set_state", aim_angle, ammo, max_ammo)
 
 
 ## 同步子弹工厂/砖厂暂停生产的本体色调反馈。
@@ -1473,17 +1473,6 @@ func collect_night_lights(out_lights: Array[Dictionary]) -> void:
 						"energy": 1.18,
 						"priority": 80,
 						"color": Color(1.0, 0.68, 0.32, 1.0),
-						"phase": ph,
-					})
-			elif sid == StructureId.MACHINE_GUN:
-				if _power_system != null and _power_system.is_powered(view.cell):
-					out_lights.append({
-						"view_pos": view.node.position,
-						"radius": 72.0,
-						"height": 20.0,
-						"energy": 0.76,
-						"priority": 50,
-						"color": Color(0.36, 0.82, 1.0, 1.0),
 						"phase": ph,
 					})
 			elif sid == StructureId.WATCHTOWER:

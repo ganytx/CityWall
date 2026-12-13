@@ -8,7 +8,7 @@ var _drag_over: bool = false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	tooltip_text = "将基地仓库或随身栏物品拖至此处销毁"
+	tooltip_text = "拖入销毁"
 	mouse_exited.connect(_clear_hover)
 
 

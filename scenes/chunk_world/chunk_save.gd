@@ -2,9 +2,13 @@ extends RefCounted
 ## 每个种子有独立存档。区块以绝对区块坐标命名，内存卸载或迁移相机原点不会移动文件。
 
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const Layout = preload("res://scenes/forest_preview/forest_layout.gd")
 const ROOT := "user://city_wall_worlds"
 const VERSION: int = 1
+## 这三个数字存入 world.save，顺序固定。旧档缺少字段时取原倍率；新世界默认普通。
+enum Difficulty { EASY = 0, NORMAL = 1, HARD = 2 }
+const DIFFICULTY_NAMES := ["简单", "普通", "困难"]
 const MAX_FILE_BYTES: int = 4 * 1024 * 1024
 const MAX_CELL_PAYLOAD_BYTES: int = 8 * 1024
 const PLACEMENT_FIELDS: int = 4
@@ -27,6 +31,9 @@ signal chunk_will_write(coordinate: Vector2i)
 
 var seed_value: int
 var world_name: String = ""
+var difficulty: int = Difficulty.EASY
+## 随玩家快照记录领地边长，菜单可以结合分基地坐标复算存档时的面积。
+var territory_chunks_side := TerritorySystem.DEFAULT_TERRITORY_CHUNKS_SIDE
 var tree_density: float
 var grass_density: float
 var last_error: String = ""
@@ -44,7 +51,11 @@ func configure_reader(world_seed: int) -> void:
 	_chunks_dir = _world_dir.path_join("chunks")
 
 
-func open_world(requested_seed: int, default_seed: int, default_trees: float, default_grass: float, requested_name: String = "") -> Error:
+static func valid_difficulty(value: Variant) -> bool:
+	return value is int and int(value) >= 0 and int(value) < DIFFICULTY_NAMES.size()
+
+
+func open_world(requested_seed: int, default_seed: int, default_trees: float, default_grass: float, requested_name: String = "", requested_difficulty: int = Difficulty.NORMAL) -> Error:
 	# 0 打开首次记录的默认世界，非零种子直接定位它自己的目录。
 	_clear_error()
 	seed_value = requested_seed
@@ -73,11 +84,15 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 		# 有区块却没有世界参数时，无法保证后续新块与旧档相容，保留文件并报告错误。
 		if DirAccess.dir_exists_absolute(_absolute(_chunks_dir)) and not DirAccess.get_files_at(_absolute(_chunks_dir)).is_empty():
 			return _fail(ERR_FILE_CORRUPT, metadata_path, "区块目录存在，但缺少世界存档")
+		if not valid_difficulty(requested_difficulty):
+			return _fail(ERR_INVALID_PARAMETER, metadata_path, "新世界难度无效")
+		difficulty = requested_difficulty
 		var clean_name := requested_name.strip_edges()
 		world_name = clean_name if not clean_name.is_empty() else "世界 #%d" % seed_value
 		var error := _write_record(metadata_path, {
 			"version": VERSION, "seed": seed_value,
 			"world_name": world_name,
+			"difficulty": difficulty,
 			"updated_unix": now_unix,
 			"tree_density": default_trees, "grass_density": default_grass,
 		})
@@ -88,6 +103,10 @@ func open_world(requested_seed: int, default_seed: int, default_trees: float, de
 	else:
 		if metadata.get("version") != VERSION or metadata.get("seed") != seed_value:
 			return _fail(ERR_FILE_CORRUPT, metadata_path, "世界种子或存档版本不匹配")
+		var saved_difficulty: Variant = metadata.get("difficulty", Difficulty.EASY)
+		if not valid_difficulty(saved_difficulty):
+			return _fail(ERR_FILE_CORRUPT, metadata_path, "世界难度存档无效")
+		difficulty = saved_difficulty
 		var saved_trees: Variant = metadata.get("tree_density")
 		var saved_grass: Variant = metadata.get("grass_density")
 		if not _valid_density(saved_trees) or not _valid_density(saved_grass):
@@ -120,6 +139,7 @@ func touch_world_metadata() -> Error:
 		"version": VERSION,
 		"seed": seed_value,
 		"world_name": display_name,
+		"difficulty": difficulty,
 		"updated_unix": int(Time.get_unix_time_from_system()),
 		"tree_density": tree_density,
 		"grass_density": grass_density,
@@ -144,11 +164,13 @@ func read_player_state() -> Dictionary:
 	var saved_slots: Variant = record.get("slots")
 	var saved_selected: Variant = record.get("selected_index")
 	var saved_base_slots: Variant = record.get("base_slots", [])
+	# 等级和扣料后库存共用 player.save 的一次原子替换。旧档缺少此字段时按初始等级恢复。
+	var progression: Variant = record.get("progression", {})
 	var saved_sub_bases: Variant = record.get("sub_bases", [])
 	var saved_pos: Variant = record.get("player_pos", null)
 	if (record.get("version") != VERSION or record.get("seed") != seed_value
 			or not saved_slots is Array or not saved_selected is int
-			or not saved_base_slots is Array or not saved_sub_bases is Array):
+			or not saved_base_slots is Array or not saved_sub_bases is Array or not progression is Dictionary):
 		_fail(ERR_FILE_CORRUPT, path, "玩家物品栏存档无效")
 		return {}
 	var has_pos := false
@@ -162,6 +184,7 @@ func read_player_state() -> Dictionary:
 		"slots": saved_slots,
 		"selected_index": saved_selected,
 		"base_slots": saved_base_slots,
+		"progression": progression,
 		"sub_bases": saved_sub_bases,
 		"has_player_pos": has_pos,
 		"player_pos": parsed_pos,
@@ -169,7 +192,7 @@ func read_player_state() -> Dictionary:
 
 
 ## 保存当前种子的玩家物品栏、选中索引、基地仓库槽位、分基地清单与逻辑位置，复用 SHA-256 与临时/备份文件原子写盘。
-func write_player_state(slots_data: Array, selected_index: int, base_slots_data: Array = [], sub_bases_data: Array = [], player_pos: Variant = null) -> Error:
+func write_player_state(slots_data: Array, selected_index: int, base_slots_data: Array, sub_bases_data: Array, player_pos: Variant, progression: Dictionary) -> Error:
 	_clear_error()
 	if _world_dir.is_empty():
 		return _fail(ERR_UNCONFIGURED, "player.save", "世界目录尚未打开")
@@ -179,7 +202,9 @@ func write_player_state(slots_data: Array, selected_index: int, base_slots_data:
 		"slots": slots_data,
 		"selected_index": selected_index,
 		"base_slots": base_slots_data,
+		"progression": progression,
 		"sub_bases": sub_bases_data,
+		"territory_chunks_side": territory_chunks_side,
 	}
 	if player_pos is Vector2:
 		var pos_vec := player_pos as Vector2
@@ -510,6 +535,7 @@ func _encode_chunk(coordinate: Vector2i, chunk: Generator.Chunk, payloads: Dicti
 		"trees": _encode_placements(chunk.trees),
 		"cell_payloads": payloads,
 		"removed_nature": PackedInt32Array(removed_nature.keys()),
+		"extra_snow_crystals": chunk.extra_snow_crystals,
 	}
 	# 所有写入（包括跨块建造事务）都经过这里，不能让后续操作覆盖破碎记录。
 	if not chunk.removed_crystals.is_empty():
@@ -567,6 +593,7 @@ func write_build_transaction(
 			return _fail(ERR_FILE_CORRUPT, player_path, "建造前的物品栏存档无效")
 		journal["player_before"] = previous_player
 		updated_player = previous_player.duplicate()
+		updated_player["territory_chunks_side"] = territory_chunks_side
 		if player_slots != null:
 			updated_player["slots"] = player_slots
 		if player_pos is Vector2:
@@ -707,6 +734,8 @@ func _decode_chunk(record: Dictionary, coordinate: Vector2i) -> Generator.Chunk:
 
 	var chunk := Generator.Chunk.new()
 	chunk.origin = coordinate * Generator.SIDE
+	# 本次更新前写出的区块继续只使用原水晶候选点，破碎记录也按原坐标保留。
+	chunk.extra_snow_crystals = record.get("extra_snow_crystals", false) == true
 	chunk.rocks_initialized = record.has("rocks")
 	chunk.moss = moss
 	chunk.tree_index = tree_index
@@ -932,6 +961,9 @@ func list_worlds() -> Array[Dictionary]:
 		var corrupt := (not world_ok) or world_rec.is_empty()
 		if not corrupt and (world_rec.get("version") != VERSION or world_rec.get("seed") != target_seed):
 			corrupt = true
+		var saved_difficulty: Variant = world_rec.get("difficulty", Difficulty.EASY)
+		if not valid_difficulty(saved_difficulty):
+			corrupt = true
 		var display_name := "世界 #%d" % target_seed
 		var updated_unix := 0
 		if not corrupt:
@@ -960,13 +992,23 @@ func list_worlds() -> Array[Dictionary]:
 						time_hours = hr
 
 		var sub_base_count := 0
+		var territory_area := -1
 		var player_res := _read_record_silent(world_dir.path_join("player.save"))
 		if bool(player_res.get("ok", false)):
 			var player_rec: Dictionary = player_res.get("record", {})
-			if not player_rec.is_empty() and player_rec.get("version") == VERSION and player_rec.get("seed") == target_seed:
+			if player_rec.is_empty():
+				# 尚未开始游玩的世界只有主基地。读取损坏则保留未知状态。
+				territory_area = TerritorySystem.new().get_territory_area()
+			elif player_rec.get("version") == VERSION and player_rec.get("seed") == target_seed:
 				var raw_subs: Variant = player_rec.get("sub_bases", [])
 				if raw_subs is Array:
-					sub_base_count = (raw_subs as Array).size()
+					var territory := TerritorySystem.new()
+					var saved_side: Variant = player_rec.get("territory_chunks_side")
+					if saved_side is int and saved_side >= 1:
+						territory.territory_chunks_side = clampi(saved_side, 1, 8)
+					if territory.deserialize_sub_bases(raw_subs):
+						sub_base_count = territory.sub_base_count()
+						territory_area = territory.get_territory_area()
 
 		var explored_chunks := 0
 		var map_res := _read_record_silent(world_dir.path_join("map.save"))
@@ -981,9 +1023,11 @@ func list_worlds() -> Array[Dictionary]:
 		worlds.append({
 			"seed": target_seed,
 			"world_name": display_name,
+			"difficulty": Difficulty.EASY if corrupt else int(saved_difficulty),
 			"day_count": day_count,
 			"time_hours": time_hours,
 			"sub_base_count": sub_base_count,
+			"territory_area": territory_area,
 			"chunk_count": chunk_count,
 			"explored_chunks": explored_chunks,
 			"updated_unix": updated_unix,

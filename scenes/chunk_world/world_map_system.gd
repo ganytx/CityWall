@@ -54,7 +54,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 			"cell": cell,
 			"category": "基地",
 			"name": "主基地",
-			"hint": "主基地本体 · 共享仓储 / 合成 / 基地间传送",
+			"hint": "工坊 · 仓库 · 传送",
 			"priority": 100,
 			"color": Color(0.24, 0.88, 0.96, 1.0),
 		}
@@ -63,7 +63,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 			"cell": cell,
 			"category": "基地",
 			"name": "主基地立柱",
-			"hint": "立柱区域内可从地图直接传送到其他基地",
+			"hint": "可传送",
 			"priority": 100,
 			"color": Color(0.76, 0.95, 0.98, 1.0),
 		}
@@ -90,7 +90,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 				"cell": cell,
 				"category": "矿脉",
 				"name": "蓝水晶矿脉",
-				"hint": "可建发电机，镐击一次将永久移除矿点",
+				"hint": "可建发电机",
 				"priority": 80,
 				"color": Color(0.22, 0.90, 1.0, 1.0),
 			}
@@ -98,7 +98,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 			"cell": cell,
 			"category": "矿脉",
 			"name": "铜矿脉",
-			"hint": "可手动或用开采器无限采集铜/石头",
+			"hint": "无限采集",
 			"priority": 80,
 			"color": Color(0.86, 0.48, 0.24, 1.0),
 		}
@@ -114,7 +114,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 						"cell": cell,
 						"category": "%s · 植被" % b_label,
 						"name": "%s大树" % b_label,
-						"hint": "砍伐获得木头，30% 概率掉落树种",
+						"hint": "木头 · 30% 树种",
 						"priority": 60,
 						"color": _map_tree_color(b_id, true),
 					}
@@ -123,7 +123,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 						"cell": cell,
 						"category": "%s · 植被" % b_label,
 						"name": "%s小树" % b_label,
-						"hint": "砍伐获得木头，30% 概率掉落树种",
+						"hint": "木头 · 30% 树种",
 						"priority": 60,
 						"color": _map_tree_color(b_id, false),
 					}
@@ -133,7 +133,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 						"cell": cell,
 						"category": "%s · 岩石" % b_label,
 						"name": rock_name,
-						"hint": "开采获得石头资源",
+						"hint": "石头",
 						"priority": 55,
 						"color": _map_rock_color(b_id),
 					}
@@ -143,7 +143,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 			"cell": cell,
 			"category": "地板",
 			"name": "木制地板",
-			"hint": "可承载分基地与工厂设施的地板",
+			"hint": "可建分基地与工厂",
 			"priority": 30,
 			"color": Color(0.55, 0.41, 0.26, 1.0),
 		}
@@ -152,7 +152,7 @@ func describe_explored_cell(cell: Vector2i) -> Dictionary:
 			"cell": cell,
 			"category": "地板",
 			"name": "石制地板",
-			"hint": "可承载分基地与工厂设施的地板",
+			"hint": "可建分基地与工厂",
 			"priority": 30,
 			"color": Color(0.45, 0.49, 0.54, 1.0),
 		}
@@ -208,37 +208,37 @@ func _resolve_chunk_data(coord: Vector2i) -> Generator.Chunk:
 static func _describe_structure(sid: int) -> Dictionary:
 	match sid:
 		BuildSystem.StructureId.STONE_WALL:
-			return {"category": "防御", "name": "石墙", "hint": "阻挡怪物；受砖厂保护时可耗砖回血", "priority": 85}
+			return {"category": "防御", "name": "石墙", "hint": "阻挡暗影", "priority": 85}
 		BuildSystem.StructureId.SAFE_GATE:
-			return {"category": "防御", "name": "安全城门", "hint": "玩家可通过，暗影无法进入只能破坏；属性同石墙", "priority": 86}
+			return {"category": "防御", "name": "安全城门", "hint": "玩家可通过", "priority": 86}
 		BuildSystem.StructureId.EXTRACTOR:
-			return {"category": "设施", "name": "初级开采器", "hint": "需供电；在矿脉上自动产出铜或石头", "priority": 90}
+			return {"category": "设施", "name": "采矿机", "hint": "需供电", "priority": 90}
 		BuildSystem.StructureId.GENERATOR:
-			return {"category": "电力", "name": "发电机", "hint": "置于蓝水晶矿脉上发电，上限供电 5 台设备", "priority": 92}
+			return {"category": "电力", "name": "发电机", "hint": "建于蓝水晶上", "priority": 92}
 		BuildSystem.StructureId.TESLA_COIL:
-			return {"category": "电力", "name": "特斯拉装置", "hint": "8 格内无线传导电力并连通矿机", "priority": 90}
+			return {"category": "电力", "name": "特斯拉装置", "hint": "无线输电", "priority": 90}
 		BuildSystem.StructureId.TRANSPORTER:
-			return {"category": "物流", "name": "物品运输装置", "hint": "5 格正交连通，自动吸取并向基地方向传物", "priority": 88}
+			return {"category": "物流", "name": "物品运输装置", "hint": "2 向", "priority": 88}
 		BuildSystem.StructureId.RELAY:
-			return {"category": "物流", "name": "物流中继站", "hint": "最多 4 向连接，向基地方向红线汇聚输出", "priority": 89}
+			return {"category": "物流", "name": "物流中继站", "hint": "4 向", "priority": 89}
 		BuildSystem.StructureId.SAPLING:
-			return {"category": "植被", "name": "树种（生长中）", "hint": "成长为大树后可收获木头", "priority": 65}
+			return {"category": "植被", "name": "树苗", "hint": "生长中", "priority": 65}
 		BuildSystem.StructureId.TREE_FARM:
-			return {"category": "设施", "name": "树场", "hint": "2×2 自动育树、砍伐与补种设施", "priority": 91}
+			return {"category": "设施", "name": "树场", "hint": "平原或森林", "priority": 91}
 		BuildSystem.StructureId.SUB_BASE:
-			return {"category": "基地", "name": "分基地", "hint": "6×6 领地核心，共享仓储 +5 格并支持传送", "priority": 96}
+			return {"category": "基地", "name": "分基地", "hint": "仓库 +5 格 · 可传送", "priority": 96}
 		BuildSystem.StructureId.GROWN_TREE:
-			return {"category": "植被", "name": "成熟林木", "hint": "已成熟的栽培树木，砍伐可得木头", "priority": 65}
+			return {"category": "植被", "name": "成熟树木", "hint": "可采伐", "priority": 65}
 		BuildSystem.StructureId.BULLET_FACTORY:
-			return {"category": "工厂", "name": "子弹工厂", "hint": "2×2 消耗基地铜产子弹，供给周围机枪", "priority": 93}
+			return {"category": "工厂", "name": "子弹厂", "hint": "为机枪塔供弹", "priority": 93}
 		BuildSystem.StructureId.BRICK_FACTORY:
-			return {"category": "工厂", "name": "砖厂", "hint": "2×2 消耗基地石头产砖，自动护墙回血", "priority": 93}
+			return {"category": "工厂", "name": "砖厂", "hint": "保护墙门", "priority": 93}
 		BuildSystem.StructureId.MACHINE_GUN:
-			return {"category": "防御", "name": "机枪塔", "hint": "自动索敌射击，由附近子弹工厂供弹", "priority": 92}
+			return {"category": "防御", "name": "机枪塔", "hint": "自动射击", "priority": 92}
 		BuildSystem.StructureId.WATCHTOWER:
-			return {"category": "防御", "name": "哨塔", "hint": "需供电；夜间发光并监控 2×2 区块告警", "priority": 92}
+			return {"category": "防御", "name": "哨塔", "hint": "监控 2×2 区块", "priority": 92}
 		_:
-			return {"category": "建筑", "name": "未知设施", "hint": "已建造结构", "priority": 85}
+			return {"category": "建筑", "name": "未知设施", "hint": "已建造", "priority": 85}
 
 
 func get_explored_chunks() -> Array[Vector2i]:

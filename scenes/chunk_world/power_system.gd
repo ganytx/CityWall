@@ -1,8 +1,9 @@
 extends RefCounted
 ## 管理电力网络图（发电机、特斯拉中继、初级开采器）、容量分配与动态电流电弧绘制。
-## 以发电机和特斯拉装置组成无向连通图（欧氏距离 ≤ 8 格），按每台发电机 5 个耗电名额供电。
+## 以发电机和特斯拉装置组成无向连通图（一级半径 8 格），每台发电机一级提供 5 个耗电名额。
 
 const WorldProjection = preload("res://scenes/chunk_world/world_projection.gd")
+const TerritorySystem = preload("res://scenes/chunk_world/territory_system.gd")
 const DropSystem = preload("res://scenes/chunk_world/drop_system.gd")
 const Generator = preload("res://scenes/chunk_world/chunk_generator.gd")
 const ChunkSave = preload("res://scenes/chunk_world/chunk_save.gd")
@@ -20,7 +21,6 @@ const TIP_OFFSET_GENERATOR: float = -28.0
 const TIP_OFFSET_TESLA: float = -84.0
 const TIP_OFFSET_TREE_FARM: float = -22.0
 const TIP_OFFSET_FACTORY: float = -34.0
-const TIP_OFFSET_MACHINE_GUN: float = -22.0
 const TIP_OFFSET_WATCHTOWER: float = -54.0
 const ARC_SEGMENTS: int = 6
 
@@ -53,18 +53,11 @@ class _MstEdge:
 	var max_cell: Vector2i
 
 
-var power_range_cells: float = 8.0:
-	set(value):
-		if not is_equal_approx(power_range_cells, value):
-			power_range_cells = value
-			if is_restore_complete():
-				_rebuild_network()
-var generator_capacity: int = 5:
-	set(value):
-		if generator_capacity != value:
-			generator_capacity = value
-			if is_restore_complete():
-				_rebuild_network()
+## 两项共用 apply_specs 入口，以免升级过程中先按旧容量切断设备、再按新容量重连。
+var power_range_cells: float = 8.0
+var generator_capacity: int = 5
+## 一批只抽一次矿种，升级改变整批数量，保持出矿概率、间隔与落点规则。
+var extractor_output := 1
 var extractor_interval: float = 6.0
 ## 初级开采器产出铜矿的概率（默认 1/3 产铜、2/3 产石头），可通过 Inspector 调整。
 var extractor_copper_chance: float = 1.0 / 3.0
@@ -88,6 +81,7 @@ var _save_dirty := false
 var last_restore_write_failed := false
 
 # 用绝对格坐标恢复逻辑设备。此队列只持有区块坐标，读过的远处区块不会常驻内存。
+var _territory_system: TerritorySystem
 var _restore_save: ChunkSave
 var _restore_queue: Array[Vector2i] = []
 var _restore_cursor := 0
@@ -103,6 +97,7 @@ func configure(
 	drop_system: DropSystem,
 	local_ground_fn: Callable,
 	is_cell_blocked_fn: Callable,
+	territory_system: TerritorySystem,
 	is_cell_active_fn: Callable = Callable()
 ) -> void:
 	_power_arcs_node = power_arcs_node
@@ -110,6 +105,7 @@ func configure(
 	_drop_system = drop_system
 	_local_ground_fn = local_ground_fn
 	_is_cell_blocked_fn = is_cell_blocked_fn
+	_territory_system = territory_system
 	_is_cell_active_fn = is_cell_active_fn
 
 
@@ -221,6 +217,9 @@ func _read_previous_state(state: Dictionary) -> bool:
 			return false
 		if not progress is float or not is_finite(progress) or progress < 0.0:
 			return false
+		# 旧电力快照可能含机枪节点。这里跳过，弹药和炮头仍由工厂存档恢复。
+		if raw_kind == NodeKind.MACHINE_GUN:
+			continue
 		var kind := _kind_from_structure_id(raw_kind)
 		if kind == NodeKind.NONE or _restore_previous.has(cell):
 			return false
@@ -267,6 +266,27 @@ func _on_topology_changed() -> void:
 		state_changed.emit()
 
 
+## 领土变动时重新分配供电。停机的设备保留注册和排序，不占电力名额也不清除生产进度。
+func on_territory_changed() -> void:
+	if is_restore_complete():
+		_rebuild_network()
+
+
+func is_outside_operating_area(cell: Vector2i) -> bool:
+	var node: PowerNode = _nodes.get(cell)
+	return node != null and _territory_system != null and not _territory_system.allows_device_operation(cell, node.kind)
+
+
+## 同一类别同时改变距离和容量，只在两者都写完后重算一次骨干和用电分配。
+func apply_specs(radius: float, capacity: int) -> void:
+	if is_equal_approx(power_range_cells, radius) and capacity == generator_capacity:
+		return
+	power_range_cells = radius
+	generator_capacity = capacity
+	if is_restore_complete():
+		_rebuild_network()
+
+
 func advance(delta: float) -> void:
 	if _restore_running:
 		return
@@ -291,7 +311,7 @@ func advance(delta: float) -> void:
 			_save_dirty = true
 			var output_cell := _pick_output_cell(node.cell)
 			var drop_item := (COPPER_ITEM as ItemDefinition) if randf() < extractor_copper_chance else (STONE_ITEM as ItemDefinition)
-			_drop_system.spawn_production_drop(Rect2i(node.cell, Vector2i.ONE), output_cell, drop_item, 1)
+			_drop_system.spawn_production_drop(Rect2i(node.cell, Vector2i.ONE), output_cell, drop_item, extractor_output)
 
 
 func is_powered(cell: Vector2i) -> bool:
@@ -373,38 +393,36 @@ func get_node_debug_text(cell: Vector2i) -> String:
 	var node: PowerNode = _nodes.get(cell)
 	if node == null:
 		return ""
+	if is_outside_operating_area(cell):
+		return "领土外 · 停机"
 	match node.kind:
 		NodeKind.GENERATOR:
-			return "发电机  供电负载 %d/%d" % [node.component_used, node.component_capacity]
+			return "负载 %d/%d" % [node.component_used, node.component_capacity]
 		NodeKind.TESLA_COIL:
 			if node.component_capacity > 0:
-				return "特斯拉中继  已联网 %d/%d" % [node.component_used, node.component_capacity]
-			return "特斯拉中继  未接入发电机"
+				return "已联网 %d/%d · 半径 %.1f 格" % [node.component_used, node.component_capacity, power_range_cells]
+			return "未接入发电机 · 半径 %.1f 格" % power_range_cells
 		NodeKind.EXTRACTOR:
 			if node.powered:
 				var pct := clampi(roundi(node.progress / maxf(0.5, extractor_interval) * 100.0), 0, 100)
-				return "初级开采器  通电运行 (%d%%  网格 %d/%d)" % [pct, node.component_used, node.component_capacity]
-			return "初级开采器  未通电（需8格内特斯拉且发电机未满载）"
+				return "运行 %d%% · 电网 %d/%d" % [pct, node.component_used, node.component_capacity]
+			return "未通电"
 		NodeKind.TREE_FARM:
 			if node.powered:
-				return "自动树场  已通电（网格 %d/%d）" % [node.component_used, node.component_capacity]
-			return "自动树场  未通电（需8格内特斯拉且发电机未满载）"
+				return "已通电 %d/%d" % [node.component_used, node.component_capacity]
+			return "未通电"
 		NodeKind.BULLET_FACTORY:
 			if node.powered:
-				return "子弹工厂  已通电（网格 %d/%d）" % [node.component_used, node.component_capacity]
-			return "子弹工厂  未通电（需8格内特斯拉且发电机未满载）"
+				return "已通电 %d/%d" % [node.component_used, node.component_capacity]
+			return "未通电"
 		NodeKind.BRICK_FACTORY:
 			if node.powered:
-				return "砖厂  已通电（网格 %d/%d）" % [node.component_used, node.component_capacity]
-			return "砖厂  未通电（需8格内特斯拉且发电机未满载）"
-		NodeKind.MACHINE_GUN:
-			if node.powered:
-				return "机枪塔  已通电（网格 %d/%d）" % [node.component_used, node.component_capacity]
-			return "机枪塔  未通电（需8格内特斯拉且发电机未满载）"
+				return "已通电 %d/%d" % [node.component_used, node.component_capacity]
+			return "未通电"
 		NodeKind.WATCHTOWER:
 			if node.powered:
-				return "哨塔  已通电 · 夜间照明并监控 32×32 格防线（网格 %d/%d）" % [node.component_used, node.component_capacity]
-			return "哨塔  未通电（需8格内特斯拉；通电后发光并开启防线告警）"
+				return "已通电 %d/%d" % [node.component_used, node.component_capacity]
+			return "未通电"
 		_:
 			return ""
 
@@ -434,7 +452,7 @@ func is_cell_in_watchtower_range(cell: Vector2i, chunks_side: int = 2) -> bool:
 
 
 ## 对全部发电机与特斯拉中继按欧氏距离构造全局 Kruskal 最小生成树（无环且覆盖未通电分量），
-## 再为含发电机的连通分量内距特斯拉 8 格以内的耗电设备按安装顺序无线分配供电名额（特斯拉与设备之间不绘制电弧）。
+## 再为含发电机的连通分量内位于特斯拉供电半径内的耗电设备按安装顺序无线分配供电名额（特斯拉与设备之间不绘制电弧）。
 func _rebuild_network() -> void:
 	_active_edges.clear()
 	_supply_sources.clear()
@@ -446,7 +464,7 @@ func _rebuild_network() -> void:
 		node.component_capacity = 0
 		if _is_backbone_kind(node.kind):
 			backbones.append(node)
-		elif _is_consumer_kind(node.kind):
+		elif _is_consumer_kind(node.kind) and not is_outside_operating_area(node.cell):
 			extractors.append(node)
 
 	# 骨干节点按格坐标排定确定性下标，保证等距候选边与 MST 形态在每次重算间完全一致。
@@ -644,8 +662,6 @@ func _endpoint_view(cell: Vector2i, kind: int) -> Vector2:
 		tip_y = TIP_OFFSET_TREE_FARM
 	elif kind == NodeKind.BULLET_FACTORY or kind == NodeKind.BRICK_FACTORY:
 		tip_y = TIP_OFFSET_FACTORY
-	elif kind == NodeKind.MACHINE_GUN:
-		tip_y = TIP_OFFSET_MACHINE_GUN
 	elif kind == NodeKind.WATCHTOWER:
 		tip_y = TIP_OFFSET_WATCHTOWER
 	return _projection.project_drawn(root) + Vector2(0.0, tip_y * weight)
@@ -686,7 +702,6 @@ static func _is_consumer_kind(kind: int) -> bool:
 		NodeKind.TREE_FARM,
 		NodeKind.BULLET_FACTORY,
 		NodeKind.BRICK_FACTORY,
-		NodeKind.MACHINE_GUN,
 		NodeKind.WATCHTOWER,
 	]
 

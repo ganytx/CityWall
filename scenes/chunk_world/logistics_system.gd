@@ -1,7 +1,7 @@
 extends RefCounted
 ## 管理基地 30 格自动收料仓库、物品运输装置与物流中继站网络。
 ## 核心规则：
-## 1. 运输装置与中继站仅在横平竖直方向匹配距离 ≤ 5 格且中间无阻挡节点的对象；
+## 1. 运输装置与中继站仅在横平竖直方向匹配距离不超过当前等级上限（一级 5 格）且中间无阻挡节点的对象；
 ##    多个候选按「左 → 上 → 右 → 下」顺时针依次连接，拆除/重放可改变连接方案。
 ## 2. 运输装置最多连 2 根黑线、容量 10（含暂存与在途飞来）；中继站最多连 4 根、容量 20。
 ## 3. 在既有黑线中间新放物流节点会打断原黑线，并让受影响端全部重新匹配。
@@ -84,6 +84,8 @@ var base_absorb_radius: int = 3:
 var logistics_travel_speed: float = 2.5
 var logistics_send_interval: float = 0.35
 var logistics_pickup_interval: float = 0.25
+## 运输器吸取半径以逻辑地面格为单位，中继站继续使用周围 3×3。
+var transporter_pickup_radius_cells: float = 2.0
 
 var _lines_node: Node2D
 var _projection: WorldProjection
@@ -146,7 +148,7 @@ func has_free_capacity(node: LogisticsNode) -> bool:
 	return node.total_load() < get_node_capacity(node)
 
 
-## 仅在树场或开采器产出时查询占地外圈，包含斜邻，和节点的 3×3 吸取范围一致。
+## 树场或采矿机优先把产物弹向紧邻的物流节点，包含斜邻。
 ## 只决定弹出落点，不预扣容量也不直接入网。玩家、基地和节点仍对同一份地面实体结算。
 func pick_production_landing(footprint: Rect2i) -> Vector2i:
 	var ring := footprint.grow(1)
@@ -331,7 +333,7 @@ func advance(delta: float) -> void:
 			_transits.remove_at(i)
 			changed_items = true
 
-	# 3. 节点从周围 3×3 吸取落地掉落物（玩家在优先拾取半径内且装得下时主动避让）。
+	# 3. 运输器按地面圆形吸取。中继站保留原邻域，玩家装得下时两个节点都优先让行。
 	var player_ground := Vector2(INF, INF)
 	if _player_ground_pos_fn.is_valid():
 		player_ground = _player_ground_pos_fn.call()
@@ -342,13 +344,16 @@ func advance(delta: float) -> void:
 		if node.pickup_cooldown <= 0.0:
 			node.pickup_cooldown = pickup_interval
 			if _drop_system != null and has_free_capacity(node):
-				var pickup_rect := Rect2i(node.cell - Vector2i.ONE, Vector2i(3, 3))
+				var radius := transporter_pickup_radius_cells if node.kind == NodeKind.TRANSPORTER else 0.0
+				var extent := maxi(1, ceili(radius))
+				var pickup_rect := Rect2i(node.cell - Vector2i.ONE * extent, Vector2i.ONE * (2 * extent + 1))
 				var picked := _drop_system.take_one_in_rect(
 					pickup_rect,
 					NODE_PICKUP_MIN_AGE,
 					player_ground,
 					PLAYER_PRIORITY_RADIUS_PX,
-					_player_inventory
+					_player_inventory,
+					radius * CELL_SIZE
 				)
 				if picked != null:
 					node.stored_items.append(picked)
@@ -432,11 +437,16 @@ func draw_logistics(canvas: Node2D) -> void:
 		canvas.draw_circle(draw_pos, maxf(1.0, TRANSIT_DOT_RADIUS_PX * s), Color.WHITE)
 
 
-func get_node_debug_text(cell: Vector2i) -> String:
+## 悬停只显示连通性、容量和端口。F3 的目标格详情沿用完整路径、暂存和在途数据。
+func get_node_debug_text(cell: Vector2i, compact: bool = false) -> String:
 	var node: LogisticsNode = _nodes.get(cell)
 	if node == null:
 		return ""
 	var cap := get_node_capacity(node)
+	if compact:
+		var state := "未连通基地" if node.hops >= UNREACHABLE_HOPS else "已连通基地"
+		return "%s · 容量 %d/%d · 连接 %d/%d" % [
+			state, node.total_load(), cap, node.neighbors.size(), node.max_connections()]
 	var hop_text := "近基地(0跳)" if node.hops == 0 else ("未连通基地" if node.hops >= UNREACHABLE_HOPS else "%d跳" % node.hops)
 	var load_text := "容量 %d/%d(存%d+飞%d)   连接 %d/%d" % [
 		node.total_load(), cap, node.stored_items.size(), node.incoming_count,
@@ -640,6 +650,25 @@ func _pick_base_eject_cell(from_cell: Vector2i, target_center_px: Vector2) -> Ve
 	return from_cell
 
 
+## 升级只给空闲端口补线。已有连接、暂存物和在途物保持原样，按安装顺序竞争新端口。
+func extend_reach(new_range: int) -> void:
+	logistics_range_cells = new_range
+	var ordered: Array[LogisticsNode] = []
+	ordered.assign(_nodes.values())
+	ordered.sort_custom(func(a: LogisticsNode, b: LogisticsNode) -> bool:
+		return a.order_id < b.order_id)
+	var connected := false
+	for node in ordered:
+		var before := node.neighbors.size()
+		_match_node(node)
+		if node.neighbors.size() > before:
+			connected = true
+	if connected:
+		_recompute_hops()
+		_refresh_relay_outputs()
+		_mark_changed()
+
+
 func _match_node(node: LogisticsNode) -> void:
 	if node.neighbors.size() >= node.max_connections():
 		return
@@ -682,6 +711,22 @@ func _connect_nodes(a: LogisticsNode, b: LogisticsNode) -> void:
 func _find_orthogonal_candidates(origin: Vector2i) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	var max_dist := maxi(1, logistics_range_cells)
+	# 等级无上限。稀疏管网直连距离很大时扫描实际节点，避免逐格探测大片空地。
+	# 依旧只保留每个方向上最近的节点，包括满端口节点，不能穿过它连接更远的节点。
+	if max_dist > _nodes.size():
+		var nearest: Dictionary[int, int] = {}
+		for cell: Vector2i in _nodes:
+			var offset := cell - origin
+			if offset == Vector2i.ZERO or (offset.x != 0 and offset.y != 0):
+				continue
+			var distance := absi(offset.x) + absi(offset.y)
+			var index := _dir_order_index(offset)
+			if distance <= max_dist and (not nearest.has(index) or distance < nearest[index]):
+				nearest[index] = distance
+		for i in range(DIRS_CW.size()):
+			if nearest.has(i):
+				result.append(origin + DIRS_CW[i] * nearest[i])
+		return result
 	for dir in DIRS_CW:
 		for step in range(1, max_dist + 1):
 			var probe := origin + dir * step

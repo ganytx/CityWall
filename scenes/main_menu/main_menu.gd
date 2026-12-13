@@ -1,6 +1,7 @@
 extends Control
-## 开始界面主控制器：提供「新世界」「加载存档」「退出」三个主选项与多存档管理弹窗。
+## 开始界面主控制器：管理存档弹窗、游玩手册和进入世界时的切换。
 
+const Handbook = preload("res://scenes/main_menu/handbook.gd")
 const ChunkSave = preload("res://scenes/chunk_world/chunk_save.gd")
 const CHUNK_WORLD_SCENE_PATH := "res://scenes/chunk_world/chunk_world.tscn"
 const DEFAULT_TREE_DENSITY: float = 0.68
@@ -8,6 +9,8 @@ const DEFAULT_GRASS_DENSITY: float = 0.62
 
 @onready var new_world_btn: Button = $MainCenter/VBox/MenuCard/Buttons/NewWorldBtn
 @onready var load_save_btn: Button = $MainCenter/VBox/MenuCard/Buttons/LoadSaveBtn
+@onready var handbook_btn: Button = $MainCenter/VBox/MenuCard/Buttons/HandbookBtn
+@onready var handbook: Handbook = $HandbookOverlay
 @onready var exit_btn: Button = $MainCenter/VBox/MenuCard/Buttons/ExitBtn
 @onready var footer_label: Label = $MainCenter/VBox/FooterLabel
 
@@ -15,6 +18,9 @@ const DEFAULT_GRASS_DENSITY: float = 0.62
 @onready var new_name_edit: LineEdit = $NewWorldOverlay/Center/Card/Content/NameEdit
 @onready var new_seed_edit: LineEdit = $NewWorldOverlay/Center/Card/Content/SeedRow/SeedEdit
 @onready var random_seed_btn: Button = $NewWorldOverlay/Center/Card/Content/SeedRow/RandomSeedBtn
+@onready var difficulty_row: HBoxContainer = $NewWorldOverlay/Center/Card/Content/Difficulty
+var _difficulty_buttons: Array[Button] = []
+var _difficulty: int = ChunkSave.Difficulty.NORMAL
 @onready var new_error_label: Label = $NewWorldOverlay/Center/Card/Content/ErrorLabel
 @onready var new_create_btn: Button = $NewWorldOverlay/Center/Card/Content/Actions/CreateBtn
 @onready var new_cancel_btn: Button = $NewWorldOverlay/Center/Card/Content/Actions/CancelBtn
@@ -49,9 +55,21 @@ func _ready() -> void:
 
 	new_world_btn.pressed.connect(_on_open_new_world)
 	load_save_btn.pressed.connect(_on_open_load_saves)
+	handbook_btn.pressed.connect(_open_handbook)
+	handbook.back_button.pressed.connect(_close_handbook)
 	exit_btn.pressed.connect(_on_exit_pressed)
 
 	random_seed_btn.pressed.connect(_on_random_seed_pressed)
+	# 三档直接并排展示，和工坊选中项复用同一套木框及高亮字体。
+	for i in range(ChunkSave.DIFFICULTY_NAMES.size()):
+		var option := Button.new()
+		option.text = ChunkSave.DIFFICULTY_NAMES[i]
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.custom_minimum_size.y = 23
+		option.add_theme_font_size_override("font_size", 11)
+		option.pressed.connect(_select_difficulty.bind(i))
+		difficulty_row.add_child(option)
+		_difficulty_buttons.append(option)
 	new_create_btn.pressed.connect(_on_create_world_confirmed)
 	new_cancel_btn.pressed.connect(_close_new_world_dialog)
 	new_name_edit.text_submitted.connect(func(_text: String) -> void: _on_create_world_confirmed())
@@ -76,6 +94,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if delete_confirm_overlay.visible:
 		_close_delete_confirm()
 		get_viewport().set_input_as_handled()
+	elif handbook.visible:
+		_close_handbook()
+		get_viewport().set_input_as_handled()
 	elif new_world_overlay.visible:
 		_close_new_world_dialog()
 		get_viewport().set_input_as_handled()
@@ -84,14 +105,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## 手册不接触展示世界或存档。隐藏整组主按钮，避免 Tab 在阅读中选中背后的退出按钮。
+func _open_handbook() -> void:
+	if _entering_world or new_world_overlay.visible or load_save_overlay.visible:
+		return
+	$MainCenter.hide()
+	MusicManager.set_menu_dialog_open(true)
+	handbook.open()
+
+
+## 返回按钮和 Esc 共用出口，焦点和背景音乐一起恢复。
+func _close_handbook() -> void:
+	handbook.hide()
+	$MainCenter.show()
+	handbook_btn.grab_focus()
+	MusicManager.set_menu_dialog_open(false)
+
+
 func _refresh_footer_summary() -> void:
 	var worlds := _save.list_worlds()
 	if worlds.is_empty():
-		footer_label.text = "尚无本地存档 · 点击「新世界」开始探索"
+		footer_label.text = "暂无存档"
 	else:
 		var latest := worlds[0]
 		var latest_name := String(latest.get("world_name", "世界 #%d" % int(latest["seed"])))
-		footer_label.text = "已有 %d 个存档 · 最近：%s" % [worlds.size(), latest_name]
+		footer_label.text = "存档 %d · 最近游玩 %s" % [worlds.size(), latest_name]
 
 
 func _on_open_new_world() -> void:
@@ -102,6 +140,7 @@ func _on_open_new_world() -> void:
 	delete_confirm_overlay.hide()
 	new_name_edit.text = ""
 	new_seed_edit.text = ""
+	_select_difficulty(ChunkSave.Difficulty.NORMAL)
 	new_error_label.text = ""
 	new_error_label.hide()
 	new_world_overlay.show()
@@ -113,6 +152,17 @@ func _close_new_world_dialog() -> void:
 	new_world_btn.grab_focus()
 	if not _entering_world:
 		MusicManager.set_menu_dialog_open(false)
+
+
+func _select_difficulty(index: int) -> void:
+	_difficulty = index
+	for i in range(_difficulty_buttons.size()):
+		var button := _difficulty_buttons[i]
+		var selected := i == index
+		var style := get_theme_stylebox(&"workshop_selected" if selected else &"workshop_row", &"CityWallSkin")
+		button.add_theme_stylebox_override("normal", style)
+		button.add_theme_stylebox_override("hover", style if selected else get_theme_stylebox(&"workshop_hover", &"CityWallSkin"))
+		button.add_theme_color_override("font_color", get_theme_color(&"accent" if selected else &"paper", &"CityWallSkin"))
 
 
 func _on_random_seed_pressed() -> void:
@@ -134,19 +184,19 @@ func _on_create_world_confirmed() -> void:
 		chosen_seed = _save.draw_unused_seed()
 	else:
 		if not raw_seed.is_valid_int():
-			_show_new_world_error("种子必须是 1～2147483647 之间的正整数。")
+			_show_new_world_error("请输入正整数种子")
 			return
 		var parsed := int(raw_seed)
 		if parsed <= 0 or parsed > 2147483647:
-			_show_new_world_error("种子范围须为 1～2147483647。")
+			_show_new_world_error("种子范围 1～2147483647")
 			return
 		if _save.world_exists(parsed):
-			_show_new_world_error("种子 %d 的存档已存在，请更换种子或直接从加载存档进入。" % parsed)
+			_show_new_world_error("种子 %d 已有存档，请换种子或加载存档" % parsed)
 			return
 		chosen_seed = parsed
 
 	var world_title := new_name_edit.text.strip_edges()
-	if _save.open_world(chosen_seed, chosen_seed, DEFAULT_TREE_DENSITY, DEFAULT_GRASS_DENSITY, world_title) != OK:
+	if _save.open_world(chosen_seed, chosen_seed, DEFAULT_TREE_DENSITY, DEFAULT_GRASS_DENSITY, world_title, _difficulty) != OK:
 		_show_new_world_error(_save.last_error)
 		return
 	if _save.save_default_seed(chosen_seed) != OK:
@@ -182,10 +232,10 @@ func _rebuild_save_list() -> void:
 		child.queue_free()
 
 	var worlds := _save.list_worlds()
-	save_count_label.text = "共 %d 个存档" % worlds.size()
+	save_count_label.text = "共 %d 个" % worlds.size()
 	if worlds.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "\n暂无可加载的世界存档。\n请返回主菜单选择「新世界」创建。"
+		empty_lbl.text = "\n暂无存档"
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_lbl.add_theme_font_size_override("font_size", 11)
 		empty_lbl.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
@@ -222,7 +272,7 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 		title_line.text = "%s%s  (元数据异常)" % [world_title, badge]
 		title_line.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin"))
 	else:
-		title_line.text = "%s%s" % [world_title, badge]
+		title_line.text = "【%s】%s%s" % [ChunkSave.DIFFICULTY_NAMES[int(entry["difficulty"])], world_title, badge]
 		title_line.add_theme_color_override("font_color", get_theme_color(&"title", &"CityWallSkin"))
 	title_line.clip_text = true
 	info_box.add_child(title_line)
@@ -233,13 +283,17 @@ func _make_save_row(entry: Dictionary) -> PanelContainer:
 	meta_line.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
 	var clock_text := _format_clock(float(entry["time_hours"]))
 	var date_text := _format_unix_local(int(entry["updated_unix"]))
-	meta_line.text = "种子 %d · 第 %d 天 %s · 探索 %d 块 · 分基地 %d · %s" % [
+	var territory_size := int(entry["territory_area"])
+	var area_text := "%d 格" % territory_size if territory_size >= 0 else "未知"
+	# 将领土放在第二行开头，长种子和时间戳挤占空间时仍能读到。
+	meta_line.text = "种子 %d · 第 %d 天 %s · %s\n领土 %s · 探索 %d 块 · 分基地 %d" % [
 		target_seed,
 		int(entry["day_count"]),
 		clock_text,
+		date_text,
+		area_text,
 		int(entry["explored_chunks"]),
 		int(entry["sub_base_count"]),
-		date_text,
 	]
 	meta_line.clip_text = true
 	info_box.add_child(meta_line)
@@ -294,10 +348,13 @@ func _transition_to_world(error_label: Label) -> void:
 func _set_menu_interaction_disabled(disabled: bool) -> void:
 	new_world_btn.disabled = disabled
 	load_save_btn.disabled = disabled
+	handbook_btn.disabled = disabled
 	exit_btn.disabled = disabled
 	new_create_btn.disabled = disabled
 	new_cancel_btn.disabled = disabled
 	random_seed_btn.disabled = disabled
+	for option in _difficulty_buttons:
+		option.disabled = disabled
 	load_back_btn.disabled = disabled
 	delete_confirm_btn.disabled = disabled
 	delete_cancel_btn.disabled = disabled
@@ -312,7 +369,7 @@ func _on_request_delete_world(target_seed: int, world_title: String) -> void:
 	if _entering_world:
 		return
 	_pending_delete_seed = target_seed
-	delete_message_label.text = "将永久删除存档「%s」（种子 %d）及全部已建区块与设施数据，无法恢复。\n确定要删除吗？" % [world_title, target_seed]
+	delete_message_label.text = "永久删除存档「%s」（种子 %d）？" % [world_title, target_seed]
 	delete_confirm_overlay.show()
 	delete_cancel_btn.grab_focus()
 

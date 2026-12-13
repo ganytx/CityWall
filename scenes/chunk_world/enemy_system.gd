@@ -80,11 +80,17 @@ var base_pulse_damage: float
 var enemy_start_night: int
 var wave_first_delay_seconds: float = 8.0
 var wave_interval_seconds: float = 65.0
+## 难度序号也是倍率的指数。先叠加夜数，再一次性乘方、四舍五入，最后限制刷怪总数。
+const ATTACK_MULTIPLIER := 1.5
+const COUNT_MULTIPLIER := 1.25
+var difficulty: int = 0
 var wave_base_count: int = 4
 var wave_count_per_night: int = 1
-var wave_max_count: int = 12
-var max_active_enemies: int = 40
+var wave_max_count: int = 20
+var max_active_enemies: int = 50
 var shadow_max_health: float = 35.0
+var health_per_night := 0.0
+var attack_per_night := 0.0
 var shadow_chase_chunks_side: int
 ## ChunkWorld 在每次 advance 前统一传入本帧地面速度（逻辑像素/秒）。
 var shadow_move_speed: float
@@ -388,7 +394,7 @@ func advance(
 			if night_idx >= enemy_start_night:
 				_wave_timer = maxf(0.5, wave_first_delay_seconds)
 				if _on_alert_fn.is_valid():
-					_on_alert_fn.call(0, "第 %d 晚夜幕降临：暗影开始在领地外聚集…" % night_idx)
+					_on_alert_fn.call(0, "第 %d 晚 · 暗影来袭" % night_idx)
 		if night_idx >= enemy_start_night:
 			_wave_timer -= delta
 			if _wave_timer <= 0.0:
@@ -454,7 +460,7 @@ func advance(
 			if enemy.attack_cooldown <= 0.0:
 				enemy.attack_cooldown = maxf(0.25, shadow_attack_interval)
 				if _on_main_base_damaged_fn.is_valid():
-					_on_main_base_damaged_fn.call(shadow_attack_damage)
+					_on_main_base_damaged_fn.call(attack_now())
 					if _is_game_over_fn.is_valid() and bool(_is_game_over_fn.call()):
 						return
 			_sync_enemy_view(enemy)
@@ -595,7 +601,17 @@ func _begin_daytime_dissipation() -> void:
 		enemy.dissipating = true
 		enemy.dissipate_progress = 0.0
 	if _on_alert_fn.is_valid():
-		_on_alert_fn.call(0, "天亮了：残余暗影正在随晨光散去")
+		_on_alert_fn.call(0, "天亮了，暗影散去")
+
+
+## 以第一个可刷怪的夜晚为零点。午夜以后仍属于同一晚，暂停和读档不重复叠加。
+func _night_growth() -> int:
+	return maxi(0, _active_night_index - enemy_start_night)
+
+
+func attack_now() -> float:
+	var raw := shadow_attack_damage + _night_growth() * attack_per_night
+	return roundf(raw * pow(ATTACK_MULTIPLIER, difficulty))
 
 
 func _spawn_night_wave(night_idx: int) -> void:
@@ -622,7 +638,8 @@ func _spawn_night_wave(night_idx: int) -> void:
 		return
 
 	var raw_count := wave_base_count + maxi(0, night_idx - enemy_start_night) * wave_count_per_night
-	var spawn_count := mini(clampi(raw_count, 1, maxi(1, wave_max_count)), maxi(0, max_active_enemies - get_enemy_count()))
+	var scaled := roundi(raw_count * pow(COUNT_MULTIPLIER, difficulty))
+	var spawn_count := mini(clampi(scaled, 1, maxi(1, wave_max_count)), maxi(0, max_active_enemies - get_enemy_count()))
 	var target_points: Array[Vector2] = []
 	for t: Dictionary in base_targets:
 		target_points.append(t["ground"] as Vector2)
@@ -642,7 +659,7 @@ func _spawn_night_wave(night_idx: int) -> void:
 		enemy.id = _next_enemy_id
 		_next_enemy_id += 1
 		enemy.ground_pos = spawn_ground
-		enemy.max_hp = maxf(1.0, shadow_max_health)
+		enemy.max_hp = maxf(1.0, shadow_max_health + _night_growth() * health_per_night)
 		enemy.hp = enemy.max_hp
 		enemy.target_base_id = String(picked_base["id"])
 		enemy.target_ground = picked_base["ground"] as Vector2
@@ -733,7 +750,7 @@ func _hit_structure_as_enemy(root: Vector2i) -> void:
 		return
 	# 必须在结算破坏前采样哨塔监控状态：若本击拆除了最后一座哨塔或切断其供电，摧毁告警仍应弹出。
 	var was_monitored := _power_system != null and _power_system.is_cell_in_watchtower_range(root, watchtower_chunks_side)
-	var result := _mining_system.apply_enemy_structure_damage(root, shadow_attack_damage)
+	var result := _mining_system.apply_enemy_structure_damage(root, attack_now())
 	if not bool(result.get("hit", false)):
 		return
 	var sid := int(result["structure_id"])
@@ -749,8 +766,8 @@ func _emit_structure_alert(root: Vector2i, structure_id: int, destroyed: bool, w
 		return
 	if structure_id == StructureCatalog.Id.SUB_BASE:
 		# 分基地属于基地相关设施：不受哨塔范围限制，受击或被毁直接触发二级告警。
-		var msg := "二级警告：分基地被暗影摧毁 (%d, %d)！" % [root.x, root.y] if destroyed else "二级警告：分基地正在遭受暗影攻击 (%d, %d)！" % [root.x, root.y]
-		_on_alert_fn.call(2, msg)
+		var msg := "分基地被毁" if destroyed else "分基地受袭"
+		_on_alert_fn.call(2, "%s (%d, %d)" % [msg, root.x, root.y])
 		return
 
 	if not was_monitored:
@@ -761,15 +778,15 @@ func _emit_structure_alert(root: Vector2i, structure_id: int, destroyed: bool, w
 			return
 		var in_main := _territory_system != null and _territory_system.is_cell_in_main_territory(root)
 		if in_main:
-			_on_alert_fn.call(2, "二级警告：主领土城墙被暗影击穿 (%d, %d)！" % [root.x, root.y])
+			_on_alert_fn.call(2, "主领地城墙被毁 (%d, %d)" % [root.x, root.y])
 		else:
-			_on_alert_fn.call(1, "一级警告：分领土城墙被暗影击穿 (%d, %d)" % [root.x, root.y])
+			_on_alert_fn.call(1, "分领地城墙被毁 (%d, %d)" % [root.x, root.y])
 		return
 
 	var item_def := BuildSystem.item_for_structure_id(structure_id)
 	var label := item_def.display_name if item_def != null else "设施"
-	var action := "已被摧毁" if destroyed else "正在受击"
-	_on_alert_fn.call(1, "一级警告：%s%s (%d, %d)" % [label, action, root.x, root.y])
+	var action := "被毁" if destroyed else "受袭"
+	_on_alert_fn.call(1, "%s%s (%d, %d)" % [label, action, root.x, root.y])
 
 
 func _face_vector(enemy: ShadowEnemy, dir: Vector2) -> void:

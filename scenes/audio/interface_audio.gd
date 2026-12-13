@@ -8,6 +8,9 @@ const CLICK_VOLUME_DB: float = -6.0
 const CLICK_PITCH_MIN: float = 0.98
 const CLICK_PITCH_MAX: float = 1.03
 
+const UPGRADE_PATH := "res://assets/audio/upgrade.wav"
+const UPGRADE_VOLUME_DB := -6.0
+var _upgrade_player := AudioStreamPlayer.new()
 var _click_player := AudioStreamPlayer.new()
 var _click_stream: AudioStream
 
@@ -19,8 +22,17 @@ func _ready() -> void:
 	_click_player.volume_db = CLICK_VOLUME_DB
 	_click_player.max_polyphony = 2
 	add_child(_click_player)
+	_upgrade_player.stream = AudioWavLoader.load_wav(UPGRADE_PATH)
+	_upgrade_player.volume_db = UPGRADE_VOLUME_DB
+	add_child(_upgrade_player)
 	# 主场景在自动加载之后进入树。背包及配方临时生成的按钮也走这条入口。
 	get_tree().node_added.connect(_watch_button)
+
+
+## 只有等级和库存一起提交成功才播放。失败时保留普通按钮音。
+func play_upgrade() -> void:
+	if _upgrade_player.stream != null:
+		_upgrade_player.play()
 
 
 func _watch_button(node: Node) -> void:

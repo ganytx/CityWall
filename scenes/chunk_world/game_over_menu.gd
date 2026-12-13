@@ -14,8 +14,8 @@ func _ready() -> void:
 	exit_btn.pressed.connect(func() -> void: exit_to_menu_requested.emit())
 
 
-func open_game_over(world_title: String, day_count: int, clock_str: String, enemies_killed: int) -> void:
-	stats_label.text = "%s · 坚守至第 %d 天 %s\n共消灭暗影 %d 只 · 基地核心已陷落" % [world_title, day_count, clock_str, enemies_killed]
+func open_game_over(world_title: String, day_count: int, clock_str: String, enemies_killed: int, territory_area: int) -> void:
+	stats_label.text = "%s · 第 %d 天 %s\n击杀暗影 %d 只 · 领土 %d 格" % [world_title, day_count, clock_str, enemies_killed, territory_area]
 	show()
 	reload_btn.grab_focus()
 

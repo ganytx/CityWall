@@ -78,14 +78,16 @@ func begin_base_absorb_in_rect(
 	return drops.begin_base_absorb_in_rect(area, min_age, ejected_min_age, target_ground, inventory)
 
 
+## 转交物流收取请求。半径使用地面像素，传入 0 时使用原有矩形范围。
 func take_one_in_rect(
 	area: Rect2i,
 	min_age: float,
 	player_ground_pos: Vector2 = Vector2(INF, INF),
 	player_priority_radius: float = 0.0,
-	player_inventory: Inventory = null
+	player_inventory: Inventory = null,
+	pickup_radius_px: float = 0.0
 ) -> ItemDefinition:
-	return drops.take_one_in_rect(area, min_age, player_ground_pos, player_priority_radius, player_inventory)
+	return drops.take_one_in_rect(area, min_age, player_ground_pos, player_priority_radius, player_inventory, pickup_radius_px)
 
 
 func advance(delta: float) -> void:

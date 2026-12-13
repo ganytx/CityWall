@@ -9,12 +9,15 @@ const WOOD_ITEM = preload("res://assets/items/wood.tres")
 
 signal state_changed
 
+const FOREST_SPEED := 2.0
 enum FarmStage { EMPTY = 0, SAPLING = 1, GROWING = 2 }
 
 class TreeFarmState:
 	var root: Vector2i
 	var seeded: bool = false
 	var progress: float = 0.0
+	# progress 保持旧档的标准生长秒数，生态只控制推进速度，不改变已完成百分比。
+	var growth_speed := 0.0
 
 
 ## 单颗手种树苗变成可砍伐树木所需秒数（默认 10 分钟 = 600 s，可在 Inspector 调小测试）。
@@ -24,6 +27,7 @@ var tree_farm_grow_seconds: float = 180.0
 ## 自动树场每轮砍伐产出的木头件数。
 var tree_farm_wood_output: int = 5
 
+var _generator: Generator
 var _drop_system: DropSystem
 var _power_system: PowerSystem
 var _promote_sapling_fn: Callable
@@ -49,6 +53,26 @@ func configure(
 	_pick_drop_cell_fn = pick_drop_cell_fn
 
 
+## 主世界读取种子和生态参数后注入。按绝对世界格采样，跨区块、离屏和原点平移都不影响结果。
+func set_generator(generator: Generator) -> void:
+	_generator = generator
+
+
+## 只在首次登记与读档时检查四格，不在每帧重新算噪声。任一格为雪地或沙漠即暂停。
+func _growth_speed(root: Vector2i) -> float:
+	var pure_forest := true
+	for y in range(2):
+		for x in range(2):
+			match _generator.biome_id_at(root + Vector2i(x, y)):
+				Generator.BiomeId.FOREST:
+					continue
+				Generator.BiomeId.PLAINS:
+					pure_forest = false
+				_:
+					return 0.0
+	return FOREST_SPEED if pure_forest else 1.0
+
+
 func register_sapling(cell: Vector2i) -> void:
 	if _saplings.has(cell):
 		return
@@ -67,6 +91,7 @@ func register_tree_farm(root: Vector2i) -> void:
 		return
 	var farm := TreeFarmState.new()
 	farm.root = root
+	farm.growth_speed = _growth_speed(root)
 	_farms[root] = farm
 	_sync_farm_stage_visual(farm)
 	_mark_changed()
@@ -115,12 +140,12 @@ func advance(delta: float) -> void:
 	var farm_cycle := maxf(2.0, tree_farm_grow_seconds)
 	for root: Vector2i in _farms:
 		var farm: TreeFarmState = _farms[root]
-		if not farm.seeded:
+		if not farm.seeded or farm.growth_speed <= 0.0:
 			continue
 		if _power_system == null or not _power_system.is_powered(root):
 			continue
 		var prev_stage := _compute_stage(farm, farm_cycle)
-		farm.progress += delta
+		farm.progress += delta * farm.growth_speed
 		if farm.progress >= farm_cycle:
 			farm.progress -= farm_cycle
 			_dirty_for_save = true
@@ -141,19 +166,24 @@ func get_sapling_debug_text(cell: Vector2i) -> String:
 		return ""
 	var total := maxf(1.0, sapling_grow_seconds)
 	var remaining := maxf(0.0, total - _saplings[cell])
-	return "树苗成长中  剩余 %.0f 秒" % remaining
+	return "成长中 · 剩余 %.0f 秒" % remaining
 
 
 func get_farm_debug_text(root: Vector2i) -> String:
 	var farm: TreeFarmState = _farms.get(root)
 	if farm == null:
 		return ""
+	if _power_system != null and _power_system.is_outside_operating_area(root):
+		return "领土外 · 停机"
+	if farm.growth_speed <= 0.0:
+		return "生态不适 · 仅平原或森林"
+	var seconds := maxf(2.0, tree_farm_grow_seconds) / farm.growth_speed
 	if not farm.seeded:
-		return "未播种（手持树种左键投入）"
+		return "未播种 · %.1f 秒/轮" % seconds
 	var cycle := maxf(2.0, tree_farm_grow_seconds)
 	var pct := clampi(roundi(farm.progress / cycle * 100.0), 0, 100)
 	var power_note := "生长中" if (_power_system != null and _power_system.is_powered(root)) else "暂停(缺电)"
-	return "%s  进度 %d%%" % [power_note, pct]
+	return "%s · %d%% · %.1f 秒/轮" % [power_note, pct, seconds]
 
 
 func get_farm_stage(root: Vector2i) -> int:
@@ -208,6 +238,7 @@ func deserialize(data: Dictionary) -> bool:
 			return false
 		var farm := TreeFarmState.new()
 		farm.root = Vector2i(int(cell_arr[0]), int(cell_arr[1]))
+		farm.growth_speed = _growth_speed(farm.root)
 		farm.seeded = bool(entry.get("seeded", false))
 		farm.progress = maxf(0.0, float(entry.get("progress", 0.0)))
 		_farms[farm.root] = farm

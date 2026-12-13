@@ -4,25 +4,26 @@
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/hotbar/hotbar.tscn" id="3_hotbar"]
 [ext_resource type="PackedScene" path="res://scenes/chunk_world/base_craft_panel.tscn" id="4_craft"]
-[ext_resource type="Shader" path="res://scenes/chunk_world/base_beam.gdshader" id="5_beam"]
-[ext_resource type="Script" path="res://scenes/chunk_world/hover_tooltip.gd" id="6_tooltip"]
-[ext_resource type="Script" path="res://scenes/chunk_world/world_map_ui.gd" id="7_map_ui"]
-[ext_resource type="Script" path="res://scenes/chunk_world/time_hud_badge.gd" id="8_time_badge"]
-[ext_resource type="Script" path="res://scenes/chunk_world/pause_menu.gd" id="9_pause_menu"]
-[ext_resource type="Script" path="res://scenes/chunk_world/alert_banner.gd" id="10_alert_banner"]
-[ext_resource type="Script" path="res://scenes/chunk_world/game_over_menu.gd" id="11_game_over"]
-[ext_resource type="Script" path="res://scenes/chunk_world/alert_vignette.gd" id="12_alert_vignette"]
-[ext_resource type="Script" path="res://scenes/chunk_world/snow_weather.gd" id="13_snow_weather"]
-[ext_resource type="Shader" path="res://scenes/chunk_world/world_atmosphere.gdshader" id="14_world_atmosphere"]
-[ext_resource type="Script" path="res://scenes/audio/world_audio.gd" id="15_world_audio"]
+[ext_resource type="Shader" uid="uid://bu0qk3jjyjx4e" path="res://scenes/chunk_world/base_beam.gdshader" id="5_beam"]
+[ext_resource type="Script" uid="uid://cmiijuqjyicmp" path="res://scenes/chunk_world/hover_tooltip.gd" id="6_tooltip"]
+[ext_resource type="Script" uid="uid://d01dtuvombpyp" path="res://scenes/chunk_world/world_map_ui.gd" id="7_map_ui"]
+[ext_resource type="Script" uid="uid://b5ylu1yehpn4c" path="res://scenes/chunk_world/time_hud_badge.gd" id="8_time_badge"]
+[ext_resource type="Script" uid="uid://cco1ok4kt7ysn" path="res://scenes/chunk_world/pause_menu.gd" id="9_pause_menu"]
+[ext_resource type="Script" uid="uid://chqwccubmlrth" path="res://scenes/chunk_world/alert_banner.gd" id="10_alert_banner"]
+[ext_resource type="Script" uid="uid://x8fbf6ip7jrm" path="res://scenes/chunk_world/game_over_menu.gd" id="11_game_over"]
+[ext_resource type="Script" uid="uid://cprll33aj1l6r" path="res://scenes/chunk_world/alert_vignette.gd" id="12_alert_vignette"]
+[ext_resource type="Script" uid="uid://dx7ojt8w4bv16" path="res://scenes/chunk_world/snow_weather.gd" id="13_snow_weather"]
+[ext_resource type="Shader" uid="uid://crbryn5u3xmtj" path="res://scenes/chunk_world/world_atmosphere.gdshader" id="14_world_atmosphere"]
+[ext_resource type="Script" uid="uid://cjlgibfmr48cp" path="res://scenes/audio/world_audio.gd" id="15_world_audio"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_beam"]
 shader = ExtResource("5_beam")
+shader_parameter/beam_color = Color(0.19, 0.79, 1, 1)
+shader_parameter/beam_intensity = 0.83
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_clouds"]
 noise_type = 0
 frequency = 0.028
-fractal_type = 1
 fractal_octaves = 2
 fractal_gain = 0.35
 
@@ -30,24 +31,44 @@ fractal_gain = 0.35
 width = 256
 height = 256
 generate_mipmaps = false
-seamless = true
 noise = SubResource("FastNoiseLite_clouds")
+seamless = true
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_world_atmosphere"]
 resource_local_to_scene = true
 shader = ExtResource("14_world_atmosphere")
 shader_parameter/cloud_field = SubResource("NoiseTexture2D_clouds")
+shader_parameter/cloud_strength = 0.0
+shader_parameter/cloud_density_range = Vector2(0, 1)
+shader_parameter/cloud_center_uv = Vector2(0, 0)
+shader_parameter/view_extent = Vector2(576, 324)
+shader_parameter/cloud_world_period_px = 1.0
+shader_parameter/ground_y_scale = 1.0
+shader_parameter/grade_strength = 0.0
+shader_parameter/grade_temperature = 0.0
+shader_parameter/night_weight = 0.0
+shader_parameter/shaft_strength = 0.0
+shader_parameter/sun_from_right = true
+shader_parameter/mist_strength = 0.0
+shader_parameter/mist_color = Color(0.55, 0.62, 0.65, 1)
+shader_parameter/blur_strength = 0.0
+shader_parameter/blur_radius_px = 0.0
+shader_parameter/focus_y = 0.5
+shader_parameter/logical_pixel_uv = Vector2(0, 0)
+shader_parameter/view_center = Vector2(0, 0)
+shader_parameter/view_height = 324.0
+shader_parameter/perspective_strength = 0.0
 
 [node name="ChunkWorld" type="Node2D" unique_id=1765791584]
 texture_filter = 1
 script = ExtResource("1_world")
 
-[node name="WorldModulate" type="CanvasModulate" parent="."]
+[node name="WorldModulate" type="CanvasModulate" parent="." unique_id=316794397]
 
 [node name="ChunkGround" type="Node2D" parent="." unique_id=414171001]
 z_index = -4
 
-[node name="NightLights" type="Node2D" parent="."]
+[node name="NightLights" type="Node2D" parent="." unique_id=314694769]
 
 [node name="Shadows" type="Node2D" parent="." unique_id=1900951662]
 z_index = -2
@@ -55,7 +76,7 @@ z_index = -2
 [node name="ContactShadows" type="Node2D" parent="." unique_id=568331127]
 z_index = -1
 
-[node name="FactoryGroundWires" type="Node2D" parent="."]
+[node name="FactoryGroundWires" type="Node2D" parent="." unique_id=375374823]
 z_index = -1
 
 [node name="StreamingBoundary" type="StaticBody2D" parent="." unique_id=268665477]
@@ -68,37 +89,37 @@ y_sort_enabled = true
 
 [node name="Player" parent="YSorted" unique_id=1369438247 instance=ExtResource("2_player")]
 
-[node name="AudioListener2D" type="AudioListener2D" parent="YSorted/Player"]
+[node name="AudioListener2D" type="AudioListener2D" parent="YSorted/Player" unique_id=1422720537]
 
-[node name="WorldAudio" type="Node2D" parent="."]
-script = ExtResource("15_world_audio")
-
-[node name="BeamAnchor" type="Node2D" parent="YSorted"]
-visible = false
+[node name="BeamAnchor" type="Node2D" parent="YSorted" unique_id=1976552694]
 physics_interpolation_mode = 2
+visible = false
 
-[node name="BaseBeam" type="ColorRect" parent="YSorted/BeamAnchor"]
-mouse_filter = 2
+[node name="BaseBeam" type="ColorRect" parent="YSorted/BeamAnchor" unique_id=293128228]
 material = SubResource("ShaderMaterial_beam")
+mouse_filter = 2
+
+[node name="WorldAudio" type="Node2D" parent="." unique_id=839975213]
+script = ExtResource("15_world_audio")
 
 [node name="WorldCamera" type="Camera2D" parent="." unique_id=2040855345]
 physics_interpolation_mode = 2
 enabled = false
 limit_enabled = false
 
-[node name="LogisticsLines" type="Node2D" parent="."]
+[node name="LogisticsLines" type="Node2D" parent="." unique_id=546700485]
 z_index = 1
 
-[node name="FactoryLines" type="Node2D" parent="."]
+[node name="FactoryLines" type="Node2D" parent="." unique_id=820365726]
 z_index = 1
 
-[node name="PowerArcs" type="Node2D" parent="."]
+[node name="PowerArcs" type="Node2D" parent="." unique_id=484399674]
 z_index = 2
 
-[node name="CombatEffects" type="Node2D" parent="."]
+[node name="CombatEffects" type="Node2D" parent="." unique_id=460425950]
 z_index = 2
 
-[node name="SnowWeather" type="Node2D" parent="."]
+[node name="SnowWeather" type="Node2D" parent="." unique_id=1034469192]
 z_index = 2
 script = ExtResource("13_snow_weather")
 
@@ -106,13 +127,11 @@ script = ExtResource("13_snow_weather")
 visible = false
 z_index = 3
 
-[node name="WorldAtmosphere" type="CanvasLayer" parent="."]
-layer = 1
+[node name="WorldAtmosphere" type="CanvasLayer" parent="." unique_id=1964809018]
 
-[node name="Composite" type="ColorRect" parent="WorldAtmosphere"]
+[node name="Composite" type="ColorRect" parent="WorldAtmosphere" unique_id=520932461]
 visible = false
 material = SubResource("ShaderMaterial_world_atmosphere")
-layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -123,34 +142,52 @@ mouse_filter = 2
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1435827361]
 layer = 2
 
-[node name="InteractionCursor" type="Line2D" parent="HUD"]
+[node name="InteractionCursor" type="Line2D" parent="HUD" unique_id=1091240969]
 visible = false
 closed = true
 width = 1.0
 
 [node name="Hotbar" parent="HUD" unique_id=222149228 instance=ExtResource("3_hotbar")]
 
-[node name="SeedLabel" type="Label" parent="HUD" unique_id=261424320]
+[node name="KeyHints" type="Label" parent="HUD"]
 texture_filter = 1
+offset_left = 10.0
+offset_top = 6.0
+offset_right = 460.0
+offset_bottom = 19.0
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 0.62)
+theme_override_colors/font_color = Color(1, 0.96, 0.88, 1)
+theme_override_colors/font_shadow_color = Color(0.08, 0.05, 0.03, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 9
+text = "M 地图   Q 丢弃   Esc 暂停   F3 区块"
+
+[node name="SeedLabel" type="Label" parent="HUD" unique_id=261424320]
+visible = false
+texture_filter = 1
+anchors_preset = 10
 anchor_right = 1.0
-offset_left = 11.0
-offset_top = 8.0
+offset_left = 10.0
+offset_top = 23.0
+mouse_filter = 2
 offset_right = -110.0
 offset_bottom = 30.0
-mouse_filter = 2
 theme_type_variation = &"HudReadout"
 theme_override_font_sizes/font_size = 11
 autowrap_mode = 3
 
-[node name="HoverTooltip" type="PanelContainer" parent="HUD"]
-texture_filter = 1
+[node name="HoverTooltip" type="PanelContainer" parent="HUD" unique_id=1855693559]
 visible = false
+texture_filter = 1
 mouse_filter = 2
 theme_type_variation = &"WorldTooltip"
 script = ExtResource("6_tooltip")
 
-[node name="AlertVignette" type="Control" parent="HUD"]
+[node name="AlertVignette" type="Control" parent="HUD" unique_id=1722930008]
 visible = false
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -159,9 +196,9 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("12_alert_vignette")
 
-[node name="AlertBanner" type="PanelContainer" parent="HUD"]
-texture_filter = 1
+[node name="AlertBanner" type="PanelContainer" parent="HUD" unique_id=2033360385]
 visible = false
+texture_filter = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
@@ -173,9 +210,9 @@ grow_horizontal = 2
 mouse_filter = 2
 script = ExtResource("10_alert_banner")
 
-[node name="RespawnOverlay" type="CenterContainer" parent="HUD"]
-texture_filter = 1
+[node name="RespawnOverlay" type="CenterContainer" parent="HUD" unique_id=1162029595]
 visible = false
+texture_filter = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -183,21 +220,21 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Card" type="PanelContainer" parent="HUD/RespawnOverlay"]
+[node name="Card" type="PanelContainer" parent="HUD/RespawnOverlay" unique_id=913374129]
 custom_minimum_size = Vector2(268, 0)
 layout_mode = 2
 mouse_filter = 2
 theme_type_variation = &"DangerDialogCard"
 
-[node name="InfoLabel" type="Label" parent="HUD/RespawnOverlay/Card"]
+[node name="InfoLabel" type="Label" parent="HUD/RespawnOverlay/Card" unique_id=320221693]
 layout_mode = 2
 theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 13
-text = "你被暗影吞噬了"
+text = "你已阵亡"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="MinimapPanel" type="PanelContainer" parent="HUD"]
+[node name="MinimapPanel" type="PanelContainer" parent="HUD" unique_id=989055781]
 texture_filter = 1
 anchors_preset = 1
 anchor_left = 1.0
@@ -209,11 +246,11 @@ offset_bottom = 100.0
 grow_horizontal = 0
 theme_type_variation = &"MapFrame"
 
-[node name="MinimapCanvas" type="Control" parent="HUD/MinimapPanel"]
+[node name="MinimapCanvas" type="Control" parent="HUD/MinimapPanel" unique_id=346027115]
 layout_mode = 2
 script = ExtResource("7_map_ui")
 
-[node name="TimeBadge" type="PanelContainer" parent="HUD"]
+[node name="TimeBadge" type="PanelContainer" parent="HUD" unique_id=1122549695]
 texture_filter = 1
 anchors_preset = 1
 anchor_left = 1.0
@@ -227,11 +264,51 @@ mouse_filter = 2
 theme_type_variation = &"HudBadge"
 script = ExtResource("8_time_badge")
 
-[node name="BaseCraftPanel" parent="HUD" instance=ExtResource("4_craft")]
-
-[node name="FullMapOverlay" type="CenterContainer" parent="HUD"]
+[node name="TerritoryLabel" type="Label" parent="HUD"]
 texture_filter = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -166.0
+offset_top = 143.0
+offset_right = -10.0
+offset_bottom = 160.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_shadow_color = Color(0.08, 0.05, 0.03, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 2
+
+[node name="TerritoryNotice" type="Label" parent="HUD"]
 visible = false
+texture_filter = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -258.0
+offset_top = 161.0
+offset_right = -10.0
+offset_bottom = 178.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_type_variation = &"TimberAccent"
+theme_override_colors/font_shadow_color = Color(0.08, 0.05, 0.03, 1)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 2
+
+[node name="ClearTimer" type="Timer" parent="HUD/TerritoryNotice"]
+wait_time = 4.0
+one_shot = true
+
+[node name="BaseCraftPanel" parent="HUD" unique_id=1936707827 instance=ExtResource("4_craft")]
+
+[node name="FullMapOverlay" type="CenterContainer" parent="HUD" unique_id=483024776]
+visible = false
+texture_filter = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -239,77 +316,76 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 0
 
-[node name="Card" type="PanelContainer" parent="HUD/FullMapOverlay"]
+[node name="Card" type="PanelContainer" parent="HUD/FullMapOverlay" unique_id=759987947]
 custom_minimum_size = Vector2(524, 286)
 layout_mode = 2
 theme_type_variation = &"MapDialogCard"
 
-[node name="Content" type="VBoxContainer" parent="HUD/FullMapOverlay/Card"]
+[node name="Content" type="VBoxContainer" parent="HUD/FullMapOverlay/Card" unique_id=345197450]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Header" type="HBoxContainer" parent="HUD/FullMapOverlay/Card/Content"]
+[node name="Header" type="HBoxContainer" parent="HUD/FullMapOverlay/Card/Content" unique_id=923240353]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
+[node name="Title" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header" unique_id=1251809508]
 layout_mode = 2
 theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 14
-text = "世界探索地图"
+text = "世界地图"
 
-[node name="StatusLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header"]
+[node name="StatusLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content/Header" unique_id=1267207461]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"TimberWater"
 theme_override_font_sizes/font_size = 10
-text = "左键拖动 · 滚轮缩放"
+text = "拖动 · 滚轮缩放"
 clip_text = true
 
-[node name="LocateBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header"]
-theme_type_variation = &"PrimaryButton"
+[node name="LocateBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header" unique_id=641417212]
 layout_mode = 2
+theme_type_variation = &"PrimaryButton"
 theme_override_font_sizes/font_size = 10
 text = "定位玩家"
 
-[node name="CloseBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header"]
+[node name="CloseBtn" type="Button" parent="HUD/FullMapOverlay/Card/Content/Header" unique_id=664241017]
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
 text = "关闭 (M)"
 
-[node name="MapFrame" type="PanelContainer" parent="HUD/FullMapOverlay/Card/Content"]
+[node name="MapFrame" type="PanelContainer" parent="HUD/FullMapOverlay/Card/Content" unique_id=1336834808]
 layout_mode = 2
 size_flags_vertical = 3
 theme_type_variation = &"MapFrame"
 
-[node name="FullMapCanvas" type="Control" parent="HUD/FullMapOverlay/Card/Content/MapFrame"]
+[node name="FullMapCanvas" type="Control" parent="HUD/FullMapOverlay/Card/Content/MapFrame" unique_id=361385531]
 layout_mode = 2
 script = ExtResource("7_map_ui")
 is_full_map = true
 
-[node name="LegendLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content"]
+[node name="LegendLabel" type="Label" parent="HUD/FullMapOverlay/Card/Content" unique_id=304549620]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
-text = "◆青:基地(可传送) · 金点:玩家 · 电青/红渐层:电网/物流 · 金框:哨塔监控 · !:受击城墙"
+text = "金点 玩家 · 菱形 基地 · 青线 电网 · 金线 物流 · 红线 中继输出 · 金框 哨塔 · ! 城墙受袭"
 
-[node name="PauseLayer" type="CanvasLayer" parent="."]
+[node name="PauseLayer" type="CanvasLayer" parent="." unique_id=1128330505]
 process_mode = 3
 layer = 20
 
-[node name="PauseOverlay" type="Control" parent="PauseLayer"]
-texture_filter = 1
+[node name="PauseOverlay" type="Control" parent="PauseLayer" unique_id=1636412011]
 visible = false
+texture_filter = 1
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 0
 script = ExtResource("9_pause_menu")
 
-[node name="Backdrop" type="ColorRect" parent="PauseLayer/PauseOverlay"]
+[node name="Backdrop" type="ColorRect" parent="PauseLayer/PauseOverlay" unique_id=1547725158]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -318,7 +394,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.0863, 0.0588, 0.0431, 0.46)
 
-[node name="Center" type="CenterContainer" parent="PauseLayer/PauseOverlay"]
+[node name="Center" type="CenterContainer" parent="PauseLayer/PauseOverlay" unique_id=1042173893]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -326,76 +402,75 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Card" type="PanelContainer" parent="PauseLayer/PauseOverlay/Center"]
+[node name="Card" type="PanelContainer" parent="PauseLayer/PauseOverlay/Center" unique_id=549717505]
 custom_minimum_size = Vector2(246, 0)
 layout_mode = 2
 theme_type_variation = &"DialogCard"
 
-[node name="Content" type="VBoxContainer" parent="PauseLayer/PauseOverlay/Center/Card"]
+[node name="Content" type="VBoxContainer" parent="PauseLayer/PauseOverlay/Center/Card" unique_id=1695039883]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+[node name="Title" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=1752404897]
 layout_mode = 2
 theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 16
-text = "游戏已暂停"
+text = "暂停"
 horizontal_alignment = 1
 
-[node name="WorldInfoLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+[node name="WorldInfoLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=687986762]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
 text = "世界"
 horizontal_alignment = 1
 
-[node name="StatusLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+[node name="StatusLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=464923426]
 visible = false
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="ResumeBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
-theme_type_variation = &"PrimaryButton"
+[node name="ResumeBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=27712300]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
+theme_type_variation = &"PrimaryButton"
 theme_override_font_sizes/font_size = 12
 text = "继续"
 
-[node name="SaveBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+[node name="SaveBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=2020104090]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "保存"
 
-[node name="ExitBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
-theme_type_variation = &"DangerButton"
+[node name="ExitBtn" type="Button" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=1318062524]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
+theme_type_variation = &"DangerButton"
 theme_override_font_sizes/font_size = 12
 text = "退出"
 
-[node name="HintLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content"]
+[node name="HintLabel" type="Label" parent="PauseLayer/PauseOverlay/Center/Card/Content" unique_id=103798088]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 9
-text = "退出将自动保存并返回开始界面 · ESC 继续"
+text = "退出自动保存"
 horizontal_alignment = 1
 
-[node name="GameOverOverlay" type="Control" parent="PauseLayer"]
-texture_filter = 1
+[node name="GameOverOverlay" type="Control" parent="PauseLayer" unique_id=687594696]
 visible = false
+texture_filter = 1
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 0
 script = ExtResource("11_game_over")
 
-[node name="Backdrop" type="ColorRect" parent="PauseLayer/GameOverOverlay"]
+[node name="Backdrop" type="ColorRect" parent="PauseLayer/GameOverOverlay" unique_id=1990976464]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -404,7 +479,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.1294, 0.0471, 0.0275, 0.54)
 
-[node name="Center" type="CenterContainer" parent="PauseLayer/GameOverOverlay"]
+[node name="Center" type="CenterContainer" parent="PauseLayer/GameOverOverlay" unique_id=1024007365]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -412,45 +487,45 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Card" type="PanelContainer" parent="PauseLayer/GameOverOverlay/Center"]
+[node name="Card" type="PanelContainer" parent="PauseLayer/GameOverOverlay/Center" unique_id=1706323767]
 custom_minimum_size = Vector2(268, 0)
 layout_mode = 2
 theme_type_variation = &"DangerDialogCard"
 
-[node name="Content" type="VBoxContainer" parent="PauseLayer/GameOverOverlay/Center/Card"]
+[node name="Content" type="VBoxContainer" parent="PauseLayer/GameOverOverlay/Center/Card" unique_id=1611046277]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+[node name="Title" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content" unique_id=1027158322]
 layout_mode = 2
 theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 16
-text = "主基地已被摧毁 · 游戏结束"
+text = "主基地失守"
 horizontal_alignment = 1
 
-[node name="StatsLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+[node name="StatsLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content" unique_id=1721994816]
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
 text = "统计"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="ReloadBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
-theme_type_variation = &"PrimaryButton"
+[node name="ReloadBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content" unique_id=792584843]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
+theme_type_variation = &"PrimaryButton"
 theme_override_font_sizes/font_size = 12
-text = "重新载入上次存档"
+text = "读取上次存档"
 
-[node name="ExitBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+[node name="ExitBtn" type="Button" parent="PauseLayer/GameOverOverlay/Center/Card/Content" unique_id=1511376451]
 custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "返回主菜单"
 
-[node name="HintLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content"]
+[node name="HintLabel" type="Label" parent="PauseLayer/GameOverOverlay/Center/Card/Content" unique_id=151402837]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 9
-text = "主基地归零不会覆写上次存档，可安全重读重试"
+text = "不会覆盖上次存档"
 horizontal_alignment = 1

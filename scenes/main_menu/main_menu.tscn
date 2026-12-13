@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scenes/main_menu/main_menu.gd" id="1_menu"]
 [ext_resource type="Script" path="res://scenes/main_menu/menu_world_backdrop.gd" id="2_world_backdrop"]
+[ext_resource type="Script" path="res://scenes/main_menu/handbook.gd" id="3_handbook"]
 
 [node name="MainMenu" type="Control"]
 texture_filter = 1
@@ -118,6 +119,12 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 text = "加载存档"
 
+[node name="HandbookBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
+custom_minimum_size = Vector2(0, 27)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "手册"
+
 [node name="ExitBtn" type="Button" parent="MainCenter/VBox/MenuCard/Buttons"]
 theme_type_variation = &"DangerButton"
 custom_minimum_size = Vector2(0, 27)
@@ -132,8 +139,66 @@ theme_override_colors/font_shadow_color = Color(0.1098, 0.0588, 0.0314, 1)
 theme_override_constants/shadow_offset_x = 1
 theme_override_constants/shadow_offset_y = 1
 theme_override_font_sizes/font_size = 10
-text = "当前已有 0 个世界存档"
+text = "暂无存档"
 horizontal_alignment = 1
+
+[node name="HandbookOverlay" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+color = Color(0.0863, 0.0588, 0.0431, 0.48)
+script = ExtResource("3_handbook")
+
+[node name="Center" type="CenterContainer" parent="HandbookOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="HandbookOverlay/Center"]
+custom_minimum_size = Vector2(528, 0)
+layout_mode = 2
+theme_type_variation = &"DialogCard"
+
+[node name="Content" type="VBoxContainer" parent="HandbookOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="HandbookOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="Mark" type="TextureRect" parent="HandbookOverlay/Center/Card/Content/Header"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="Title" type="Label" parent="HandbookOverlay/Center/Card/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"TimberTitle"
+theme_override_font_sizes/font_size = 16
+text = "游玩手册"
+
+[node name="BackBtn" type="Button" parent="HandbookOverlay/Center/Card/Content/Header"]
+custom_minimum_size = Vector2(62, 24)
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "返回"
+
+[node name="Tabs" type="HBoxContainer" parent="HandbookOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Steps" type="HBoxContainer" parent="HandbookOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 5
 
 [node name="NewWorldOverlay" type="Control" parent="."]
 visible = false
@@ -187,14 +252,14 @@ text = "存档名称（可选）"
 [node name="NameEdit" type="LineEdit" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
-placeholder_text = "留空默认：世界 #<种子>"
+placeholder_text = "留空以种子命名"
 max_length = 24
 
 [node name="SeedLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 11
-text = "世界种子（可选正整数）"
+text = "世界种子"
 
 [node name="SeedRow" type="HBoxContainer" parent="NewWorldOverlay/Center/Card/Content"]
 layout_mode = 2
@@ -204,7 +269,7 @@ theme_override_constants/separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 11
-placeholder_text = "留空随机生成"
+placeholder_text = "留空随机"
 max_length = 10
 
 [node name="RandomSeedBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/SeedRow"]
@@ -212,6 +277,22 @@ custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 11
 text = "随机"
+
+[node name="Difficulty" type="HBoxContainer" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Title" type="Label" parent="NewWorldOverlay/Center/Card/Content/Difficulty"]
+layout_mode = 2
+theme_type_variation = &"TimberMuted"
+theme_override_font_sizes/font_size = 11
+text = "难度"
+
+[node name="DifficultyHint" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
+layout_mode = 2
+theme_type_variation = &"TimberMuted"
+theme_override_font_sizes/font_size = 10
+text = "影响暗影攻击力与数量，创建后固定"
 
 [node name="ErrorLabel" type="Label" parent="NewWorldOverlay/Center/Card/Content"]
 visible = false
@@ -230,7 +311,7 @@ theme_type_variation = &"PrimaryButton"
 custom_minimum_size = Vector2(96, 26)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
-text = "创建并进入"
+text = "创建"
 
 [node name="CancelBtn" type="Button" parent="NewWorldOverlay/Center/Card/Content/Actions"]
 custom_minimum_size = Vector2(76, 26)
@@ -289,7 +370,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"TimberAccent"
 theme_override_font_sizes/font_size = 10
-text = "共 0 个存档"
+text = "共 0 个"
 
 [node name="BackBtn" type="Button" parent="LoadSaveOverlay/Center/Card/Content/Header"]
 custom_minimum_size = Vector2(56, 24)
@@ -354,7 +435,7 @@ theme_override_constants/separation = 8
 layout_mode = 2
 theme_type_variation = &"TimberBad"
 theme_override_font_sizes/font_size = 15
-text = "确认删除存档"
+text = "删除存档"
 horizontal_alignment = 1
 
 [node name="MessageLabel" type="Label" parent="DeleteConfirmOverlay/Center/Card/Content"]

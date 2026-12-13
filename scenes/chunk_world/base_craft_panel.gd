@@ -1,7 +1,9 @@
 extends CenterContainer
-## 基地面板：整合「工坊合成」与「基地仓库 (30 格)」双页签。
+## 基地面板共用深木框样式，提供合成、共享仓库、产量和升级页。
 ## 工坊合成优先消耗基地仓库材料，不足部分自动从玩家物品栏扣除，成品放入玩家物品栏。
 
+const UpgradeRadar = preload("res://scenes/chunk_world/upgrade_radar.gd")
+const Progression = preload("res://scenes/chunk_world/progression_system.gd")
 const Inventory = preload("res://scenes/items/item_inventory.gd")
 const ItemDefinition = preload("res://assets/items/item_definition.gd")
 const ItemRegistry = preload("res://scenes/items/item_registry.gd")
@@ -125,6 +127,16 @@ class SlotWidget:
 
 @onready var _tab_craft: Button = $Card/Content/Header/TabCraft
 @onready var _tab_storage: Button = $Card/Content/Header/TabStorage
+@onready var _tab_upgrade: Button = $Card/Content/Header/TabUpgrade
+@onready var _upgrade_page: VBoxContainer = $Card/Content/UpgradePage
+@onready var _upgrade_summary: Label = $Card/Content/UpgradePage/Top/Summary
+@onready var _upgrade_radar: UpgradeRadar = $Card/Content/UpgradePage/Body/Radar
+@onready var _upgrade_rows: GridContainer = $Card/Content/UpgradePage/Body/Actions/Rows
+@onready var _upgrade_heading: Label = $Card/Content/UpgradePage/Body/Actions/Detail/Info/Heading
+@onready var _upgrade_effect: Label = $Card/Content/UpgradePage/Body/Actions/Detail/Info/Effect
+@onready var _upgrade_cost: Label = $Card/Content/UpgradePage/Body/Actions/Detail/Info/Cost
+@onready var _pay: Button = $Card/Content/UpgradePage/Body/Actions/Detail/Info/Pay
+@onready var _upgrade_hint: Label = $Card/Content/UpgradePage/Top/Hint
 @onready var _tab_stats: Button = $Card/Content/Header/TabStats
 @onready var _close: Button = $Card/Content/Header/Close
 @onready var _craft_page: VBoxContainer = $Card/Content/CraftPage
@@ -161,6 +173,11 @@ class SlotWidget:
 @onready var _craft_ready_hover_style := get_theme_stylebox(&"craft_hover", &"CityWallSkin")
 @onready var _craft_dim_style := get_theme_stylebox(&"craft_disabled", &"CityWallSkin")
 
+var _progression: Progression
+var _read_effect: Callable
+var _purchase: Callable
+var _group := Progression.BASE
+var _group_buttons: Dictionary[String, Button] = {}
 var _inventory: Inventory
 var _base_inventory: Inventory
 var _production_stats: ProductionStatsSystem
@@ -184,7 +201,7 @@ func _ready() -> void:
 	_categories.assign([
 		CategorySpec.new("build", "基础建设", "地板 · 石墙 · 安全城门", STONE_WALL as ItemDefinition),
 		CategorySpec.new("power", "电力能源", "发电机 · 特斯拉装置", GENERATOR as ItemDefinition),
-		CategorySpec.new("logistics", "采矿物流", "开采 · 传输 · 中继站", ITEM_TRANSPORTER as ItemDefinition),
+		CategorySpec.new("logistics", "采矿物流", "采矿 · 传输 · 中继站", ITEM_TRANSPORTER as ItemDefinition),
 		CategorySpec.new("industry", "工业农业", "树场 · 子弹厂 · 砖厂", BULLET_FACTORY as ItemDefinition),
 		CategorySpec.new("defense", "防御领地", "机枪塔 · 哨塔 · 分基地", MACHINE_GUN as ItemDefinition),
 	])
@@ -194,105 +211,105 @@ func _ready() -> void:
 			[Ingredient.new(WOOD as ItemDefinition, wood_floor_cost)],
 			WOOD_FLOOR as ItemDefinition,
 			1,
-			"铺装地板 · 产出 ×1"
+			"铺设地面"
 		),
 		Recipe.new(
 			"build", 1,
 			[Ingredient.new(STONE as ItemDefinition, stone_floor_cost)],
 			STONE_FLOOR as ItemDefinition,
 			1,
-			"铺装地板 · 产出 ×1"
+			"铺设地面"
 		),
 		Recipe.new(
 			"build", 2,
 			[Ingredient.new(STONE as ItemDefinition, stone_wall_cost)],
 			STONE_WALL as ItemDefinition,
 			1,
-			"防御建筑 · 挡暗影并可受砖厂修复"
+			"阻挡暗影"
 		),
 		Recipe.new(
 			"build", 3,
 			[Ingredient.new(STONE as ItemDefinition, safe_gate_stone_cost), Ingredient.new(WOOD as ItemDefinition, safe_gate_wood_cost)],
 			SAFE_GATE as ItemDefinition,
 			1,
-			"须夹在两堵石墙间 · 玩家可通过 · 暗影只能破坏"
+			"建在石墙间 · 玩家可通行"
 		),
 		Recipe.new(
 			"power", 4,
 			[Ingredient.new(COPPER as ItemDefinition, tesla_copper_cost), Ingredient.new(STONE as ItemDefinition, tesla_stone_cost)],
 			TESLA_COIL as ItemDefinition,
 			1,
-			"8格无线输电中继 · 不占名额"
+			"向周围供电"
 		),
 		Recipe.new(
 			"power", 5,
 			[Ingredient.new(COPPER as ItemDefinition, generator_copper_cost), Ingredient.new(STONE as ItemDefinition, generator_stone_cost), Ingredient.new(WOOD as ItemDefinition, generator_wood_cost)],
 			GENERATOR as ItemDefinition,
 			1,
-			"需建于蓝水晶 · 供电 5 台装置"
+			"建于蓝水晶上"
 		),
 		Recipe.new(
 			"logistics", 6,
 			[Ingredient.new(WOOD as ItemDefinition, transporter_wood_cost), Ingredient.new(COPPER as ItemDefinition, transporter_copper_cost)],
 			ITEM_TRANSPORTER as ItemDefinition,
 			1,
-			"直连≤5格 · 2向线 · 容量10"
+			"2 向 · 容量 10"
 		),
 		Recipe.new(
 			"logistics", 7,
 			[Ingredient.new(STONE as ItemDefinition, stone_cost), Ingredient.new(WOOD as ItemDefinition, wood_cost)],
 			EXTRACTOR as ItemDefinition,
 			output_amount,
-			"需建于铜矿脉 · 2/3石 1/3铜"
+			"建于铜矿脉上"
 		),
 		Recipe.new(
 			"logistics", 8,
 			[Ingredient.new(WOOD as ItemDefinition, relay_wood_cost), Ingredient.new(COPPER as ItemDefinition, relay_copper_cost)],
 			LOGISTICS_RELAY as ItemDefinition,
 			1,
-			"直连≤5格 · 4向加粗红线输出 · 容量20"
+			"4 向 · 容量 20"
 		),
 		Recipe.new(
 			"industry", 9,
 			[Ingredient.new(WOOD as ItemDefinition, tree_farm_wood_cost), Ingredient.new(STONE as ItemDefinition, tree_farm_stone_cost)],
 			TREE_FARM as ItemDefinition,
 			1,
-			"2×2 占地 · 通电并投种后自动砍种"
+			"2×2 · 需通电与树种"
 		),
 		Recipe.new(
 			"industry", 10,
 			[Ingredient.new(STONE as ItemDefinition, bullet_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, bullet_factory_copper_cost)],
 			BULLET_FACTORY as ItemDefinition,
 			1,
-			"2×2 需4×4地板 · 耗基地铜产子弹"
+			"2×2 · 需 4×4 地板"
 		),
 		Recipe.new(
 			"industry", 11,
 			[Ingredient.new(STONE as ItemDefinition, brick_factory_stone_cost), Ingredient.new(COPPER as ItemDefinition, brick_factory_copper_cost)],
 			BRICK_FACTORY as ItemDefinition,
 			1,
-			"2×2 需4×4地板 · 耗基地石产砖修墙"
+			"2×2 · 需 4×4 地板"
 		),
 		Recipe.new(
 			"defense", 12,
 			[Ingredient.new(STONE as ItemDefinition, machine_gun_stone_cost), Ingredient.new(COPPER as ItemDefinition, machine_gun_copper_cost)],
 			MACHINE_GUN as ItemDefinition,
 			1,
-			"弹容 10 · 由地面蓝线自动装填"
+			"需弹药 · 无需供电"
 		),
 		Recipe.new(
 			"defense", 13,
 			[Ingredient.new(WOOD as ItemDefinition, watchtower_wood_cost), Ingredient.new(STONE as ItemDefinition, watchtower_stone_cost), Ingredient.new(COPPER as ItemDefinition, watchtower_copper_cost)],
 			WATCHTOWER as ItemDefinition,
 			1,
-			"1×1 需供电 · 发光并监控 2×2 区块告警"
+			"需通电 · 监控 2×2 区块"
 		),
 		Recipe.new(
 			"defense", 14,
 			[Ingredient.new(WOOD as ItemDefinition, sub_base_wood_cost), Ingredient.new(COPPER as ItemDefinition, sub_base_copper_cost)],
 			SUB_BASE as ItemDefinition,
 			1,
-			"需铺1格地板 · 领地+3×3区块 · 仓+5格"
+			"铺地板 · 仓库 +5 格"
 		),
 	])
 	_build_category_cards()
@@ -302,6 +319,7 @@ func _ready() -> void:
 	_tab_craft.pressed.connect(_on_craft_tab_pressed)
 	_tab_storage.pressed.connect(_switch_tab.bind(1))
 	_tab_stats.pressed.connect(_switch_tab.bind(2))
+	_tab_upgrade.pressed.connect(_switch_tab.bind(3))
 	_trash_zone.item_dropped.connect(_on_trash_dropped)
 	_deposit_all.pressed.connect(_on_deposit_all_pressed)
 	_craft.pressed.connect(_craft_pressed)
@@ -336,6 +354,84 @@ func configure(inventory: Inventory, base_inventory: Inventory, reach_check: Cal
 		_production_stats.stats_changed.connect(_on_stats_changed)
 
 
+## 按钮只在世界初始化时创建一次。收料、击杀和升级只刷新数值，不重复添加信号。
+func configure_upgrades(progress: Progression, effects: Callable, purchase: Callable) -> void:
+	_progression = progress
+	_read_effect = effects
+	_purchase = purchase
+	var icons := {Progression.BASE: SUB_BASE, Progression.WALL: STONE_WALL,
+		Progression.TRANSPORT: ITEM_TRANSPORTER, Progression.PRODUCTION: BRICK_FACTORY,
+		Progression.POWER: TESLA_COIL, Progression.GUN: MACHINE_GUN}
+	for key: String in Progression.TITLES:
+		var row := Button.new()
+		# 六个按钮保持原来的选择入口。两列均分，极高等级的完整数字见右下详情。
+		row.custom_minimum_size = Vector2(0, 19)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.clip_text = true
+		row.focus_mode = Control.FOCUS_NONE
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.icon = (icons[key] as ItemDefinition).icon
+		row.expand_icon = true
+		row.add_theme_constant_override("icon_max_width", 15)
+		row.add_theme_font_size_override("font_size", 10)
+		row.pressed.connect(_select_group.bind(key))
+		_upgrade_rows.add_child(row)
+		_group_buttons[key] = row
+	_pay.pressed.connect(_upgrade_pressed)
+
+
+func _select_group(key: String) -> void:
+	_group = key
+	refresh_upgrades()
+
+
+func _upgrade_pressed() -> void:
+	if _active_tab != 3 or not visible or not _purchase.is_valid():
+		return
+	if bool(_purchase.call(_group)):
+		_upgrade_hint.text = "%s Lv.%d · 耐久回满" % [Progression.TITLES[_group], _progression.level(_group)]
+	refresh_upgrades(true)
+
+
+## 此页只计共享仓库，不把随身材料算作可用。升级成功后可以连续购买，但每次都重新验价。
+func refresh_upgrades(keep_hint: bool = false) -> void:
+	if _active_tab != 3 or _progression == null:
+		return
+	var level := _progression.level(_group)
+	var required := _progression.needed_xp()
+	_upgrade_radar.update_levels(_progression, _group)
+	_upgrade_summary.text = "基地 Lv.%d   经验 %d / %d   击杀 +%d" % [
+		_progression.base_level, _progression.xp, required, Progression.XP_PER_KILL]
+	for key: String in _group_buttons:
+		var button := _group_buttons[key]
+		button.text = "%s  Lv.%d" % [UpgradeRadar.short_title(key), _progression.level(key)]
+		_apply_button_styles(button, _row_selected_style if key == _group else _row_normal_style, _row_hover_style)
+	_upgrade_heading.text = "%s   Lv.%d → %d" % [Progression.TITLES[_group], level, level + 1]
+	_upgrade_effect.text = String(_read_effect.call(_group))
+	# 高等级的生产预览同一行有四个数字，先压缩箭头附近的空隙，保留完整数值。
+	if _group == Progression.PRODUCTION and level >= 100:
+		_upgrade_effect.text = _upgrade_effect.text.replace(" → ", "→").replace("   ", " ")
+	var lines := PackedStringArray()
+	if _group == Progression.BASE:
+		lines.append("经验  %d / %d" % [_progression.xp, required])
+	else:
+		var price := _progression.costs(_group)
+		for id: StringName in price:
+			var owned := _base_inventory.count_item(id)
+			var item: ItemDefinition = ItemRegistry.get_item(id)
+			lines.append("%s   %d / %d%s" % [item.display_name, owned, price[id],
+				"   缺 %d" % (price[id] - owned) if owned < price[id] else ""])
+	_upgrade_cost.text = "\n".join(lines)
+	var reason := _progression.blocked_reason(_group, _base_inventory)
+	_pay.disabled = not reason.is_empty()
+	_pay.text = reason if _pay.disabled else "升级至 Lv.%d" % (level + 1)
+	_apply_button_styles(_pay, _craft_dim_style if _pay.disabled else _craft_ready_style, _craft_ready_hover_style)
+	_pay.add_theme_stylebox_override("disabled", _craft_dim_style)
+	_upgrade_cost.theme_type_variation = &"TimberGood" if not _pay.disabled else &"TimberMuted"
+	if not keep_hint:
+		_upgrade_hint.text = "金框为上限，青色为当前等级"
+
+
 func open_panel() -> void:
 	_status.text = ""
 	_storage_status.text = ""
@@ -368,6 +464,7 @@ func _switch_tab(tab_index: int) -> void:
 	_craft_page.visible = tab_index == 0
 	_storage_page.visible = tab_index == 1
 	_stats_page.visible = tab_index == 2
+	_upgrade_page.visible = tab_index == 3
 	_stats_refresh_timer = 0.5
 	_status.text = ""
 	_storage_status.text = ""
@@ -586,10 +683,14 @@ func _on_stats_changed() -> void:
 func _refresh_all() -> void:
 	var used := _base_inventory.used_slot_count() if _base_inventory != null else 0
 	var total := _base_inventory.slots.size() if _base_inventory != null else 30
-	_tab_storage.text = "基地仓库 (%d/%d)" % [used, total]
+	_tab_storage.text = "仓库 %d/%d" % [used, total]
 	_apply_button_styles(_tab_craft, _row_selected_style if _active_tab == 0 else _row_normal_style, _row_hover_style)
 	_apply_button_styles(_tab_storage, _row_selected_style if _active_tab == 1 else _row_normal_style, _row_hover_style)
 	_apply_button_styles(_tab_stats, _row_selected_style if _active_tab == 2 else _row_normal_style, _row_hover_style)
+	_apply_button_styles(_tab_upgrade, _row_selected_style if _active_tab == 3 else _row_normal_style, _row_hover_style)
+	if _active_tab == 3:
+		refresh_upgrades()
+		return
 	_apply_button_styles(_back_btn, _row_normal_style, _row_hover_style)
 	_apply_button_styles(_deposit_all, _craft_ready_style, _craft_ready_hover_style)
 	_category_page.visible = _craft_subpage == 0
@@ -598,7 +699,9 @@ func _refresh_all() -> void:
 	_refresh_visible_recipes()
 	_refresh_row_styles()
 	_refresh_selected_view()
-	_refresh_storage_view()
+	# 高等级仓库可能有多页，隐藏时避免反复遍历槽位。
+	if _active_tab == 1:
+		_refresh_storage_view()
 	if _active_tab == 2:
 		_refresh_stats_view()
 
@@ -658,13 +761,13 @@ func _refresh_row_styles() -> void:
 		else:
 			_apply_button_styles(button, _row_normal_style, _row_hover_style)
 		var craftable := _has_materials(recipe)
-		var total_need := recipe.total_ingredient_count()
+		# 总材料数容易被误读为能合成的件数。这里只显示状态，各项用量见配方详情。
 		var badge := _row_badges[i]
 		if craftable:
-			badge.text = "可制·%d" % total_need
+			badge.text = "可制"
 			badge.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
 		else:
-			badge.text = "需%d" % total_need
+			badge.text = "缺料"
 			badge.add_theme_color_override("font_color", get_theme_color(&"dim", &"CityWallSkin"))
 
 
@@ -753,7 +856,7 @@ func _refresh_stats_view() -> void:
 	var out_min_sum: int = int(snap["out_per_min"])
 	var net_sum := in_min_sum - out_min_sum
 	var net_prefix := "+" if net_sum >= 0 else ""
-	_stats_summary.text = "总入库 %d · 进入 +%d/分 · 消耗 -%d/分 · 净 %s%d/分" % [
+	_stats_summary.text = "累计入库 %d · 每分 +%d / -%d · 净 %s%d" % [
 		total_in_sum, in_min_sum, out_min_sum, net_prefix, net_sum
 	]
 	var rows: Array = snap["rows"]
@@ -848,20 +951,20 @@ func _on_slot_drag_dropped(from_source: String, from_idx: int, to_source: String
 		var moved := _inventory.transfer_slot_to(from_idx, _base_inventory)
 		if moved > 0:
 			_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-			_storage_status.text = "已拖入 %d 件至基地仓库" % moved
+			_storage_status.text = "已存入 %d 件" % moved
 			_refresh_all()
 		else:
 			_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
-			_storage_status.text = "基地仓库已满"
+			_storage_status.text = "仓库已满"
 	elif from_source == "base" and to_source == "bag":
 		var moved := _base_inventory.transfer_slot_to(from_idx, _inventory)
 		if moved > 0:
 			_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-			_storage_status.text = "已取出 %d 件至随身物品栏" % moved
+			_storage_status.text = "已取出 %d 件" % moved
 			_refresh_all()
 		else:
 			_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
-			_storage_status.text = "随身物品栏已满"
+			_storage_status.text = "背包已满"
 
 
 func _on_trash_dropped(source_kind: String, slot_index: int) -> void:
@@ -932,14 +1035,14 @@ func _craft_pressed() -> void:
 	match Inventory.try_craft_combined(_base_inventory, _inventory, _inventory, active.build_cost_map(), active.output, active.amount):
 		Inventory.CraftResult.OK:
 			_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-			_status.text = "%s已放入物品栏" % active.output.display_name
+			_status.text = "已合成%s" % active.output.display_name
 			_refresh_all()
 		Inventory.CraftResult.MISSING_ITEMS:
 			_status.add_theme_color_override("font_color", get_theme_color(&"bad", &"CityWallSkin"))
-			_status.text = "所需材料不足"
+			_status.text = "材料不足"
 		Inventory.CraftResult.NO_SPACE:
 			_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
-			_status.text = "物品栏放不下成品"
+			_status.text = "背包空间不足"
 
 
 func _on_storage_slot_pressed(slot_index: int) -> void:
@@ -951,11 +1054,11 @@ func _on_storage_slot_pressed(slot_index: int) -> void:
 	var moved := _base_inventory.transfer_slot_to(slot_index, _inventory)
 	if moved > 0:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-		_storage_status.text = "已取出 %d 件至随身物品栏" % moved
+		_storage_status.text = "已取出 %d 件" % moved
 		_refresh_all()
 	elif slot_index < _base_inventory.slots.size() and _base_inventory.slots[slot_index] != null:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
-		_storage_status.text = "随身物品栏已满"
+		_storage_status.text = "背包已满"
 
 
 func _on_bag_slot_pressed(slot_index: int) -> void:
@@ -967,11 +1070,11 @@ func _on_bag_slot_pressed(slot_index: int) -> void:
 	var moved := _inventory.transfer_slot_to(slot_index, _base_inventory)
 	if moved > 0:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-		_storage_status.text = "已存入 %d 件至基地仓库" % moved
+		_storage_status.text = "已存入 %d 件" % moved
 		_refresh_all()
 	elif slot_index < _inventory.slots.size() and _inventory.slots[slot_index] != null:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"accent", &"CityWallSkin"))
-		_storage_status.text = "基地仓库已满"
+		_storage_status.text = "仓库已满"
 
 
 func _on_deposit_all_pressed() -> void:
@@ -990,8 +1093,8 @@ func _on_deposit_all_pressed() -> void:
 		total_moved += _inventory.transfer_slot_to(i, _base_inventory)
 	if total_moved > 0:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"good", &"CityWallSkin"))
-		_storage_status.text = "已一键存入 %d 件基础材料" % total_moved
+		_storage_status.text = "已存入 %d 件材料" % total_moved
 		_refresh_all()
 	else:
 		_storage_status.add_theme_color_override("font_color", get_theme_color(&"muted", &"CityWallSkin"))
-		_storage_status.text = "无可存入材料或基地仓库已满"
+		_storage_status.text = "无可存材料或仓库已满"

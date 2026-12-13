@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scenes/chunk_world/base_craft_panel.gd" id="1_craft"]
 [ext_resource type="Texture2D" path="res://assets/items/basic_extractor.png" id="2_icon"]
 [ext_resource type="Script" path="res://scenes/chunk_world/trash_drop_zone.gd" id="3_trash"]
+[ext_resource type="Script" path="res://scenes/chunk_world/upgrade_radar.gd" id="4_radar"]
 
 [node name="BaseCraftPanel" type="CenterContainer"]
 texture_filter = 1
@@ -53,14 +54,14 @@ custom_minimum_size = Vector2(58, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 10
-text = "工坊合成"
+text = "合成"
 
 [node name="TabStorage" type="Button" parent="Card/Content/Header"]
 custom_minimum_size = Vector2(86, 22)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 10
-text = "基地仓库 (0/30)"
+text = "仓库 0/30"
 
 [node name="TabStats" type="Button" parent="Card/Content/Header"]
 custom_minimum_size = Vector2(58, 22)
@@ -68,6 +69,13 @@ layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 10
 text = "产量统计"
+
+[node name="TabUpgrade" type="Button" parent="Card/Content/Header"]
+custom_minimum_size = Vector2(42, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "升级"
 
 [node name="Close" type="Button" parent="Card/Content/Header"]
 theme_type_variation = &"CloseButton"
@@ -94,7 +102,7 @@ theme_override_constants/separation = 6
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
-text = "选择制造模块（点击进入后按「可制作 → 所需材料数」排序）"
+text = "选择类别"
 
 [node name="CategoryGrid" type="GridContainer" parent="Card/Content/CraftPage/CategoryPage"]
 layout_mode = 2
@@ -227,7 +235,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
-text = "基地仓库 (点击存取 · 拖至右侧垃圾桶销毁)"
+text = "基地仓库"
 
 [node name="DepositAll" type="Button" parent="Card/Content/StoragePage/StorageTop"]
 custom_minimum_size = Vector2(68, 20)
@@ -256,7 +264,7 @@ columns = 10
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
-text = "随身物品栏 (点击存入基地仓库 · 可拖拽至垃圾桶)"
+text = "背包"
 
 [node name="BagRow" type="HBoxContainer" parent="Card/Content/StoragePage"]
 layout_mode = 2
@@ -282,6 +290,84 @@ theme_type_variation = &"TimberAccent"
 theme_override_font_sizes/font_size = 10
 horizontal_alignment = 1
 
+[node name="UpgradePage" type="VBoxContainer" parent="Card/Content"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Top" type="HBoxContainer" parent="Card/Content/UpgradePage"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Summary" type="Label" parent="Card/Content/UpgradePage/Top"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"TimberAccent"
+theme_override_font_sizes/font_size = 11
+clip_text = true
+
+[node name="Hint" type="Label" parent="Card/Content/UpgradePage/Top"]
+layout_mode = 2
+theme_type_variation = &"TimberWater"
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 2
+
+[node name="Body" type="HBoxContainer" parent="Card/Content/UpgradePage"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Radar" type="Control" parent="Card/Content/UpgradePage/Body"]
+custom_minimum_size = Vector2(212, 198)
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("4_radar")
+
+[node name="Actions" type="VBoxContainer" parent="Card/Content/UpgradePage/Body"]
+custom_minimum_size = Vector2(214, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Rows" type="GridContainer" parent="Card/Content/UpgradePage/Body/Actions"]
+layout_mode = 2
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 2
+columns = 2
+
+[node name="Detail" type="PanelContainer" parent="Card/Content/UpgradePage/Body/Actions"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"WorkshopInset"
+
+[node name="Info" type="VBoxContainer" parent="Card/Content/UpgradePage/Body/Actions/Detail"]
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="Heading" type="Label" parent="Card/Content/UpgradePage/Body/Actions/Detail/Info"]
+layout_mode = 2
+theme_type_variation = &"TimberAccent"
+theme_override_font_sizes/font_size = 11
+
+[node name="Effect" type="Label" parent="Card/Content/UpgradePage/Body/Actions/Detail/Info"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/line_spacing = 0
+theme_override_font_sizes/font_size = 10
+vertical_alignment = 1
+
+[node name="Cost" type="Label" parent="Card/Content/UpgradePage/Body/Actions/Detail/Info"]
+layout_mode = 2
+theme_type_variation = &"TimberMuted"
+theme_override_constants/line_spacing = 0
+theme_override_font_sizes/font_size = 10
+
+[node name="Pay" type="Button" parent="Card/Content/UpgradePage/Body/Actions/Detail/Info"]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 11
+text = "升级"
+
 [node name="StatsPage" type="VBoxContainer" parent="Card/Content"]
 visible = false
 layout_mode = 2
@@ -296,13 +382,13 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"TimberTitle"
 theme_override_font_sizes/font_size = 10
-text = "总入库 0 · 进入 +0/分 · 消耗 -0/分"
+text = "累计入库 0 · 每分 +0 / -0 · 净 0"
 
 [node name="StatsWindowNote" type="Label" parent="Card/Content/StatsPage/StatsTop"]
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 9
-text = "按最近 60 秒滑动统计"
+text = "速率取最近 60 秒"
 
 [node name="StatsHeader" type="HBoxContainer" parent="Card/Content/StatsPage"]
 layout_mode = 2
@@ -328,7 +414,7 @@ custom_minimum_size = Vector2(58, 0)
 layout_mode = 2
 theme_type_variation = &"TimberGood"
 theme_override_font_sizes/font_size = 10
-text = "进入/分"
+text = "入库/分"
 horizontal_alignment = 2
 
 [node name="ColOut" type="Label" parent="Card/Content/StatsPage/StatsHeader"]
@@ -343,7 +429,7 @@ horizontal_alignment = 2
 custom_minimum_size = Vector2(54, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
-text = "净速率"
+text = "净增/分"
 horizontal_alignment = 2
 
 [node name="StatsPanel" type="PanelContainer" parent="Card/Content/StatsPage"]
@@ -365,5 +451,5 @@ custom_minimum_size = Vector2(0, 14)
 layout_mode = 2
 theme_type_variation = &"TimberMuted"
 theme_override_font_sizes/font_size = 10
-text = "暂无进入基地或消耗的物资记录"
+text = "暂无记录"
 horizontal_alignment = 1

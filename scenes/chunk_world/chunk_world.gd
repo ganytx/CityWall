@@ -33,6 +33,7 @@ const ItemRegistry = preload("res://scenes/items/item_registry.gd")
 const Inventory = preload("res://scenes/items/item_inventory.gd")
 const Hotbar = preload("res://scenes/hotbar/hotbar.gd")
 const SpawnBase = preload("res://scenes/chunk_world/spawn_base.gd")
+const Progression = preload("res://scenes/chunk_world/progression_system.gd")
 const BaseCraftPanel = preload("res://scenes/chunk_world/base_craft_panel.gd")
 const HoverTooltip = preload("res://scenes/chunk_world/hover_tooltip.gd")
 const PauseMenu = preload("res://scenes/chunk_world/pause_menu.gd")
@@ -74,29 +75,31 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 ## 相邻生态交界的过渡宽度（逻辑格）。
 @export_range(1.0, 12.0, 0.5) var biome_blend_cells: float = 5.5
 ## 四个生物群系的随机出现权重（计算时自动归一化，默认森林/平原为主、雪地/沙漠较低）。
-@export_range(0.0, 1.0, 0.02) var forest_biome_weight: float = 0.40
-@export_range(0.0, 1.0, 0.02) var plains_biome_weight: float = 0.36
-@export_range(0.0, 1.0, 0.02) var snow_biome_weight: float = 0.12
-@export_range(0.0, 1.0, 0.02) var desert_biome_weight: float = 0.12
+@export_range(0.0, 1.0, 0.02) var forest_biome_weight: float = 0.37
+@export_range(0.0, 1.0, 0.02) var plains_biome_weight: float = 0.33
+@export_range(0.0, 1.0, 0.02) var snow_biome_weight: float = 0.15
+@export_range(0.0, 1.0, 0.02) var desert_biome_weight: float = 0.15
 ## 是否在雪地生态启用像素风飘雪粒子特效，以及最大同时渲染雪花数。
 @export var snow_weather_enabled: bool = true
 @export_range(16, 400, 8) var snow_max_particles: int = 120
 ## 平原 / 雪地树木密度（森林沿用 tree_density，沙漠恒为 0 无树无仙人掌）。
-@export_range(0.0, 1.0, 0.02) var plains_tree_density: float = 0.14
-@export_range(0.0, 1.0, 0.02) var snow_tree_density: float = 0.30
+@export_range(0.0, 1.0, 0.02) var plains_tree_density: float = 0.1
+@export_range(0.0, 1.0, 0.02) var snow_tree_density: float = 0.2
 ## 各生态 4×4 组岩石生成概率（森林 / 平原 / 雪地 / 沙漠）。
-@export_range(0.0, 1.0, 0.02) var forest_rock_chance: float = 0.36
+@export_range(0.0, 1.0, 0.02) var forest_rock_chance: float = 0.32
 @export_range(0.0, 1.0, 0.02) var plains_rock_chance: float = 0.16
-@export_range(0.0, 1.0, 0.02) var snow_rock_chance: float = 0.28
+@export_range(0.0, 1.0, 0.02) var snow_rock_chance: float = 0.16
 @export_range(0.0, 1.0, 0.02) var desert_rock_chance: float = 0.32
 ## 各生态每 8×8 格组铜矿生成概率（沙漠为主产区，雪地为 0）。
 @export_range(0.0, 1.0, 0.01) var forest_copper_chance: float = 0.03
 @export_range(0.0, 1.0, 0.01) var plains_copper_chance: float = 0.04
-@export_range(0.0, 1.0, 0.02) var desert_copper_chance: float = 0.34
+@export_range(0.0, 1.0, 0.02) var desert_copper_chance: float = 0.5
 ## 各生态每 16×16 区块蓝水晶生成概率（雪地为主产区，沙漠为 0）。
 @export_range(0.0, 1.0, 0.01) var forest_crystal_chance: float = 0.04
 @export_range(0.0, 1.0, 0.01) var plains_crystal_chance: float = 0.06
-@export_range(0.0, 1.0, 0.02) var snow_crystal_chance: float = 0.58
+@export_range(0.0, 1.0, 0.02) var snow_crystal_chance: float = 0.8
+## 1.0 仅使用原候选点，2.0 给第二个雪地候选点同样的出现概率。
+@export_range(1.0, 2.0, 0.1) var snow_crystal_density_multiplier: float = 2.0
 
 @export_group("Vegetation")
 ## 相对于原贴图的基础尺寸倍率。只缩放树立绘与投影，碰撞体跟随原有占格。
@@ -150,7 +153,7 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export var eager_save_untouched_chunks: bool = false
 
 @export_group("Perspective")
-## 游戏内 F2 只切换近大远小，F4 仍控制整套景深效果。
+## 近大远小由场景配置控制，运行时随 F4 的整套景深切换生效。
 @export var perspective_enabled: bool = true
 ## 控制越靠画面下方越大的程度。默认在视野上、下缘的横向倍率约为 0.77 和 1.23。
 @export_range(0.0, 0.65, 0.01) var perspective_strength: float = 0.46
@@ -160,8 +163,8 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(8.0, 64.0, 1.0) var base_beam_width: float = 28.0
 ## 主基地核心最大耐久；归零时游戏结束（全建筑中耐久最高）。
 @export_range(50, 2000, 10) var main_base_max_health: int = 300
-## 主基地信标每现实秒恢复的耐久。暂停时随世界模拟停住，与 F7/F8 的昼夜时间倍率独立。
-@export_range(0.0, 10.0, 0.1) var main_base_regen_per_second: float = 1.0
+## 主基地信标按现实时间累积，攒满一点才结算，默认每 5 秒回复一点。暂停时随世界模拟停住，与 F7/F8 的昼夜时间倍率独立。
+@export_range(0.0, 10.0, 0.1) var main_base_regen_per_second: float = 0.2
 
 ## 仅主基地信标具备脉冲防御。半径取地面格距，间隔按未加速的游戏秒，命中时扣减暗影生命。
 ## 不占供电名额、不消耗库存，分基地不会继承。最小间隔须覆盖单颗脉冲的飞行时间。
@@ -172,6 +175,7 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_group("Interaction")
 ## 玩家脚底到目标格中心的欧氏距离，单位为尚未投影的世界格。
 @export_range(1.0, 20.0, 0.5) var interaction_range_cells: float = 6.0
+## 一级基地时的单次镐击耐久扣除。升级倍率沿用同级城墙的耐久倍率。
 @export_range(1, 99, 1) var pickaxe_damage: int = 5
 @export_range(1, 999, 1) var grass_health: int = 5
 @export_range(1, 999, 1) var small_tree_health: int = 20
@@ -181,10 +185,10 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(1, 999, 1) var stone_wall_health: int = 80
 @export_range(1, 999, 1) var floor_health: int = 10
 @export_range(1, 999, 1) var extractor_health: int = 12
-@export_range(1, 999, 1) var generator_health: int = 15
-@export_range(1, 999, 1) var tesla_coil_health: int = 10
-@export_range(1, 999, 1) var transporter_health: int = 8
-@export_range(1, 999, 1) var relay_health: int = 10
+## 运输器、中继站、发电机和特斯拉的一级耐久，以及所属类别每升一级的耐久增量。
+## 耐久按设施等级独立计算，暗影实际需要的击数取决于夜数和难度。
+@export_range(1, 999, 1) var network_base_health: int = 20
+@export_range(0, 999, 1) var network_health_per_level: int = 6
 @export_range(1, 999, 1) var sapling_health: int = 5
 @export_range(1, 999, 1) var tree_farm_health: int = 15
 @export_range(1, 999, 1) var sub_base_health: int = 160
@@ -208,9 +212,9 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(1.0, 24.0, 0.5) var power_range_cells: float = 8.0
 ## 每台发电机最多同时驱动的耗电装置（开采器/自动树场）数量；特斯拉中继不占名额。
 @export_range(1, 32, 1) var generator_capacity: int = 5
-## 通电初级开采器每次产出所需时间（秒）。
+## 通电采矿机每次产出所需时间（秒）。
 @export_range(0.5, 30.0, 0.5) var extractor_interval: float = 6.0
-## 初级开采器产出铜矿的概率（默认 1/3 产铜、2/3 产石头）。
+## 采矿机产出铜矿的概率（默认 1/3 产铜、2/3 产石头）。
 @export_range(0.0, 1.0, 0.01) var extractor_copper_chance: float = 0.3333
 
 @export_group("Farming")
@@ -223,7 +227,7 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 
 @export_group("Territory")
 ## 每座主/分基地提供的领地边长（单位：区块，1 区块 = 16 格；默认 3×3 区块 = 48×48 格）。
-@export_range(1, 8, 1) var territory_chunks_side: int = 3
+@export_range(1, 8, 1) var territory_chunks_side: int = TerritorySystem.DEFAULT_TERRITORY_CHUNKS_SIDE
 ## 为步 2 预留的每座基地周边工厂区边长（单位：区块；默认 2×2 区块 = 32×32 格）。
 @export_range(1, 6, 1) var factory_chunks_side: int = 2
 ## 每建造一座分基地为共享基地仓库额外扩充的格子数。
@@ -244,8 +248,10 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @export_range(0.5, 16.0, 0.25) var logistics_travel_speed: float = 2.5
 ## 单个节点连续向下一跳发送物品的时间间隔（秒）。
 @export_range(0.08, 3.0, 0.05) var logistics_send_interval: float = 0.35
-## 单个节点从周围 3×3 吸取地面掉落物的时间间隔（秒）。
+## 单个物流节点吸取掉落物的时间间隔（秒）。
 @export_range(0.08, 3.0, 0.05) var logistics_pickup_interval: float = 0.25
+## 物品运输器的圆形吸取半径，以逻辑地面格为单位。
+@export_range(0.5, 8.0, 0.5) var transporter_pickup_radius_cells: float = 2.0
 
 @export_group("Factory")
 ## 子弹工厂每批消耗基地铜矿产出子弹的间隔（秒）。
@@ -356,9 +362,9 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 ## 从首个有暗影的夜晚算起，每增加一晚，每波额外递增的暗影数量。
 @export_range(0, 10, 1) var wave_count_per_night: int = 1
 ## 单波刷怪数量上限。
-@export_range(1, 30, 1) var wave_max_count: int = 12
+@export_range(1, 30, 1) var wave_max_count: int = 20
 ## 世界内同时存在的活跃暗影总上限。
-@export_range(5, 100, 5) var max_active_enemies: int = 40
+@export_range(5, 100, 5) var max_active_enemies: int = 50
 ## 每只暗影的最大生命值。
 @export_range(5.0, 200.0, 5.0) var shadow_max_health: float = 35.0
 ## 以每只暗影的地面位置为中心，横纵各延伸半个边长。与哨塔参数独立。
@@ -423,6 +429,9 @@ const MAP_SAVE_DEBOUNCE: float = 6.0
 @onready var minimap_panel: PanelContainer = $HUD/MinimapPanel
 @onready var minimap_canvas: WorldMapUI = $HUD/MinimapPanel/MinimapCanvas
 @onready var time_badge: TimeHudBadge = $HUD/TimeBadge
+@onready var territory_label: Label = $HUD/TerritoryLabel
+@onready var territory_notice: Label = $HUD/TerritoryNotice
+@onready var territory_notice_timer: Timer = $HUD/TerritoryNotice/ClearTimer
 @onready var full_map_overlay: CenterContainer = $HUD/FullMapOverlay
 @onready var full_map_status: Label = $HUD/FullMapOverlay/Card/Content/Header/StatusLabel
 @onready var full_map_locate: Button = $HUD/FullMapOverlay/Card/Content/Header/LocateBtn
@@ -467,6 +476,7 @@ var _map_system := WorldMapSystem.new()
 var _production_stats := ProductionStatsSystem.new()
 var _day_night := DayNightSystem.new()
 var _enemy_system := EnemySystem.new()
+var _progression := Progression.new()
 var _base_inventory := Inventory.new(BASE_STORAGE_SLOTS)
 var _generator: Generator
 var _save := ChunkSave.new()
@@ -480,6 +490,7 @@ var _stats_save_timer: float = -1.0
 var _time_save_timer: float = -1.0
 var _combat_save_timer: float = -1.0
 var _main_base_health: float = 300.0
+var _regen_credit := 0.0
 var _enemies_killed: int = 0
 var _player_dead: bool = false
 var _respawn_timer: float = 0.0
@@ -590,6 +601,8 @@ func _ready() -> void:
 		_cloud_noise.changed.connect(_refresh_cloud_density_range)
 		_refresh_cloud_density_range()
 	_sync_module_configs()
+	_refresh_territory_label()
+	territory_notice_timer.timeout.connect(territory_notice.hide)
 	_load_biome_ground_textures()
 	_setup_view_layers()
 	_setup_perspective_geometry()
@@ -610,6 +623,7 @@ func _ready() -> void:
 		_drop_system,
 		_local_ground,
 		_build_system.is_cell_blocked,
+		_territory_system,
 		_is_cell_active
 	)
 	_territory_system.bases_changed.connect(_on_bases_changed)
@@ -643,6 +657,7 @@ func _ready() -> void:
 		_mining_system.get_damaged_wall_cells,
 		_mining_system.repair_wall,
 		_build_system.update_turret_visual,
+		_territory_system,
 		_build_system.update_factory_visual,
 		_is_cell_active
 	)
@@ -744,6 +759,7 @@ func _ready() -> void:
 	)
 
 	craft_panel.configure(hotbar.inventory, _base_inventory, _can_reach_base, _production_stats)
+	craft_panel.configure_upgrades(_progression, _level_effect, _try_upgrade)
 	_map_system.configure(null, _cached_or_saved_chunk, _get_data_chunk)
 	minimap_canvas.configure(_map_system, _territory_system)
 	full_map_canvas.configure(_map_system, _territory_system, _power_system, _logistics_system, _enemy_system, watchtower_chunks_side)
@@ -775,10 +791,17 @@ func _ready() -> void:
 		_stop_for_storage_error()
 		return
 	seed_value = _save.seed_value
+	_enemy_system.difficulty = _save.difficulty
+	# 旧档树场也需要按四格的主生态计算速度，因此先设置生成器，再恢复农业状态。
+	_generator = Generator.new(seed_value, _save.tree_density, _save.grass_density)
+	_sync_generator_biome_configs(_generator)
+	_farming_system.set_generator(_generator)
 	if not _load_or_init_player_state():
 		return
 	if not _load_optional_state(_save.read_logistics_state, _restore_logistics, "物流网络存档内容无效"):
 		return
+	# 先还原物流中的已有连接和在途物，再按等级补线。电网扫描与工厂生产都使用升级后的规格。
+	_apply_levels()
 	if not _load_optional_state(_save.read_farming_state, _farming_system.deserialize, "农业生长存档内容无效"):
 		return
 	if not _load_optional_state(_save.read_factory_state, _factory_system.deserialize, "工业与防御存档内容无效"):
@@ -791,8 +814,8 @@ func _ready() -> void:
 	_day_night.time_hours = initial_time_hours
 	if not _load_optional_state(_save.read_time_state, _day_night.deserialize, "世界时间存档无效"):
 		return
-	_main_base_health = float(maxi(50, main_base_max_health))
-	_enemies_killed = 0
+	_main_base_health = float(_base_hp_limit())
+	_enemies_killed = _progression.credited_kills
 	if not _load_optional_state(_save.read_combat_state, _restore_combat_state, "战斗与主基地存档内容无效"):
 		return
 	if not _load_power_state():
@@ -814,8 +837,6 @@ func _ready() -> void:
 	_base_inventory.item_consumed.connect(_production_stats.record_out)
 	hotbar.selection_changed.connect(_on_hotbar_selection_changed)
 	_power_system.state_changed.connect(_save_power_state)
-	_generator = Generator.new(seed_value, _save.tree_density, _save.grass_density)
-	_sync_generator_biome_configs(_generator)
 	if threaded_streaming:
 		# 复制同一份 Inspector 参数，后台独享生成器与缓存，不从工作线程读取场景节点。
 		var background_generator := Generator.new(seed_value, _save.tree_density, _save.grass_density)
@@ -862,10 +883,6 @@ func _sync_module_configs() -> void:
 	_mining_system.stone_wall_health = stone_wall_health
 	_mining_system.floor_health = floor_health
 	_mining_system.extractor_health = extractor_health
-	_mining_system.generator_health = generator_health
-	_mining_system.tesla_coil_health = tesla_coil_health
-	_mining_system.transporter_health = transporter_health
-	_mining_system.relay_health = relay_health
 	_mining_system.sapling_health = sapling_health
 	_mining_system.tree_farm_health = tree_farm_health
 	_mining_system.sub_base_health = sub_base_health
@@ -882,8 +899,7 @@ func _sync_module_configs() -> void:
 	_mining_system.tree_regeneration_delay = tree_regeneration_delay
 	_mining_system.tree_regeneration_rate = tree_regeneration_rate
 
-	_power_system.power_range_cells = power_range_cells
-	_power_system.generator_capacity = generator_capacity
+	_power_system.apply_specs(power_range_cells, generator_capacity)
 	_power_system.extractor_interval = extractor_interval
 	_power_system.extractor_copper_chance = extractor_copper_chance
 
@@ -892,6 +908,7 @@ func _sync_module_configs() -> void:
 	_farming_system.tree_farm_wood_output = tree_farm_wood_output
 
 	_territory_system.territory_chunks_side = territory_chunks_side
+	_save.territory_chunks_side = territory_chunks_side
 	_territory_system.factory_chunks_side = factory_chunks_side
 	_territory_system.sub_base_teleport_radius = sub_base_teleport_radius
 
@@ -902,6 +919,7 @@ func _sync_module_configs() -> void:
 	_logistics_system.logistics_travel_speed = logistics_travel_speed
 	_logistics_system.logistics_send_interval = logistics_send_interval
 	_logistics_system.logistics_pickup_interval = logistics_pickup_interval
+	_logistics_system.transporter_pickup_radius_cells = transporter_pickup_radius_cells
 
 	# 两座工厂原图等高，状态图标按同一显示高度跟随屋顶，切换景深时由 FactorySystem 重新定位。
 	_factory_system.factory_height_px = BuildSystem.BULLET_FACTORY_TEX.get_height() * factory_visual_scale
@@ -934,6 +952,8 @@ func _sync_module_configs() -> void:
 	_enemy_system.wave_max_count = wave_max_count
 	_enemy_system.max_active_enemies = max_active_enemies
 	_enemy_system.shadow_max_health = shadow_max_health
+	_enemy_system.health_per_night = Progression.SHADOW_HP_STEP
+	_enemy_system.attack_per_night = Progression.SHADOW_ATTACK_STEP
 	_enemy_system.shadow_chase_chunks_side = shadow_chase_chunks_side
 	_enemy_system.shadow_attack_damage = shadow_attack_damage
 	_enemy_system.shadow_attack_interval = shadow_attack_interval
@@ -998,6 +1018,7 @@ func _sync_generator_biome_configs(target: Generator) -> void:
 	target.forest_crystal_chance = forest_crystal_chance
 	target.plains_crystal_chance = plains_crystal_chance
 	target.snow_crystal_chance = snow_crystal_chance
+	target.snow_crystal_density_multiplier = snow_crystal_density_multiplier
 
 
 func _choose_seed(requested_seed: int = 0) -> void:
@@ -1155,6 +1176,118 @@ func _remove_active_prop_at(coordinate: Vector2i, cell: Vector2i) -> void:
 		grid_overlay.queue_redraw()
 
 
+## 读档或升级后从一级 Inspector 数值重新推导属性，绝不在上次结果上重复叠加。
+## 这里只更新现有系统的实际输入，旧建筑与后续建造的同类建筑因此总是同步生效。
+func _apply_levels() -> void:
+	var wall_level := _progression.level(Progression.WALL)
+	var power := _progression.level(Progression.POWER) - 1
+	var logistics := _progression.level(Progression.TRANSPORT) - 1
+	var production := _progression.level(Progression.PRODUCTION) - 1
+	var guns := _progression.level(Progression.GUN) - 1
+	_mining_system.stone_wall_health = Progression.wall_health_at(stone_wall_health, wall_level)
+	_mining_system.pickaxe_damage = _pickaxe_damage_at(_progression.base_level)
+	_mining_system.power_network_health = _network_health_at(power + 1)
+	_mining_system.logistics_network_health = _network_health_at(logistics + 1)
+	_power_system.apply_specs(power_range_cells + power * Progression.POWER_RANGE_STEP,
+		generator_capacity + power * Progression.CAPACITY_STEP)
+	var reach := logistics_range_cells + logistics * Progression.TRANSPORT_RANGE_STEP
+	if reach > _logistics_system.logistics_range_cells:
+		_logistics_system.extend_reach(reach)
+	_farming_system.tree_farm_wood_output = tree_farm_wood_output + production * Progression.TREE_STEP
+	_power_system.extractor_output = 1 + production * Progression.ORE_STEP
+	_factory_system.bullet_batch_output = bullet_batch_output + production * Progression.BULLET_STEP
+	_factory_system.brick_batch_output = brick_batch_output + production * Progression.BRICK_STEP
+	# 工厂按完整批次入库。高等级若仍使用固定缓冲上限，会出现永远装不下一批的停产。
+	_factory_system.bullet_buffer_max = maxi(bullet_buffer_max, _factory_system.bullet_batch_output)
+	_factory_system.brick_buffer_max = maxi(brick_buffer_max, _factory_system.brick_batch_output)
+	_factory_system.turret_bullet_damage = turret_bullet_damage + guns * Progression.DAMAGE_STEP
+
+
+## 应用等级和升级预览共用这个公式。每次从一级耐久重新计算，读档不会重复累加。
+func _network_health_at(device_level: int) -> int:
+	return network_base_health + (device_level - 1) * network_health_per_level
+
+
+## 镐子随主基地等级变强，即使墙门类别还未升级。保留小数，让同级石墙和镐击
+## 以相同倍率成长，从而保持完好同级墙门的基础拆除次数。
+func _pickaxe_damage_at(base_level: int) -> float:
+	var initial_wall_health := maxi(1, stone_wall_health)
+	var scaled_wall_health := Progression.wall_health_at(initial_wall_health, base_level)
+	return float(pickaxe_damage) * (float(scaled_wall_health) / initial_wall_health)
+
+
+## 直接读取正在使用的值，显示本级与下级差异。仓库显示总容量，含分基地提供的格子。
+func _level_effect(group: String) -> String:
+	match group:
+		Progression.BASE:
+			return "耐久上限  %d → %d\n仓库格数  %d → %d\n单次镐击  %.2f → %.2f" % [
+				_base_hp_limit(), _base_hp_limit() + Progression.HP_STEP, _base_inventory.slots.size(),
+				_base_inventory.slots.size() + Progression.SLOTS_STEP,
+				_mining_system.pickaxe_damage, _pickaxe_damage_at(_progression.base_level + 1)]
+		Progression.WALL:
+			var next_level := _progression.level(Progression.WALL) + 1
+			return "石墙与城门\n耐久上限  %d → %d\n升级回满耐久" % [
+				_mining_system.stone_wall_health, Progression.wall_health_at(stone_wall_health, next_level)]
+		Progression.TRANSPORT:
+			var reach := _logistics_system.logistics_range_cells
+			return "直连距离  %d → %d 格\n耐久上限  %d → %d" % [
+				reach, reach + Progression.TRANSPORT_RANGE_STEP, _mining_system.logistics_network_health,
+				_network_health_at(_progression.level(Progression.TRANSPORT) + 1)]
+		Progression.PRODUCTION:
+			var wood := _farming_system.tree_farm_wood_output
+			var ore := _power_system.extractor_output
+			var bullets := _factory_system.bullet_batch_output
+			var bricks := _factory_system.brick_batch_output
+			return "每批产量\n树场 %d → %d   采矿机 %d → %d\n子弹厂 %d → %d   砖厂 %d → %d" % [
+				wood, wood + Progression.TREE_STEP, ore, ore + Progression.ORE_STEP,
+				bullets, bullets + Progression.BULLET_STEP, bricks, bricks + Progression.BRICK_STEP]
+		Progression.POWER:
+			var radius := _power_system.power_range_cells
+			var capacity := _power_system.generator_capacity
+			return "特斯拉半径  %.1f → %.1f 格\n每台发电机  %d → %d 台设备\n耐久上限  %d → %d" % [
+				radius, radius + Progression.POWER_RANGE_STEP, capacity, capacity + Progression.CAPACITY_STEP,
+				_mining_system.power_network_health, _network_health_at(_progression.level(Progression.POWER) + 1)]
+		Progression.GUN:
+			var damage := _factory_system.turret_bullet_damage
+			return "机枪塔单发伤害\n%.1f → %.1f" % [damage, damage + Progression.DAMAGE_STEP]
+	return ""
+
+
+## 页面可能已经打开很久。点击时重新核对距离、等级、经验及仓库，先把下一份完整快照
+## 写入 player.save，再切换内存数据。扣料、升级和扩容之间不产生独立自动存档。
+func _try_upgrade(group: String) -> bool:
+	if not craft_panel.visible or not _can_reach_base() or not _can_write_live_state():
+		return false
+	if not _progression.blocked_reason(group, _base_inventory).is_empty():
+		return false
+	var costs := _progression.costs(group)
+	var extra := Progression.SLOTS_STEP if group == Progression.BASE else 0
+	var plan := _base_inventory.preview_upgrade(costs, _base_inventory.slots.size() + extra)
+	if plan.is_empty():
+		return false
+	var next := _progression.preview(group)
+	if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, plan["serialized"],
+			_territory_system.serialize_sub_bases(), _player_ground_pos(), next) != OK:
+		_hold_for_save_retry()
+		return false
+	_progression.deserialize(next)
+	if group == Progression.BASE:
+		_main_base_health = float(_base_hp_limit())
+		_regen_credit = 0.0
+	_apply_levels()
+	if group != Progression.BASE:
+		_mining_system.restore_upgraded_group(group)
+	_suppress_player_autosave = true
+	_base_inventory.apply_resized_slots(plan["retained"])
+	_suppress_player_autosave = false
+	for id: StringName in costs:
+		_base_inventory.item_consumed.emit(id, costs[id])
+	if group == Progression.BASE:
+		_save_combat_state()
+	InterfaceAudio.play_upgrade()
+	return true
+
+
 func _load_or_init_player_state() -> bool:
 	var player_state := _save.read_player_state()
 	if _save.last_code != OK:
@@ -1163,10 +1296,17 @@ func _load_or_init_player_state() -> bool:
 	if player_state.is_empty():
 		# 新世界首次进入：发放初始镐子并写入首份 player.save（含空基地仓库、空分基地与出生逻辑站位）。
 		hotbar.inventory.try_insert(PICKAXE, 1)
-		if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, _base_inventory.serialize(), _territory_system.serialize_sub_bases(), _player_ground_pos()) != OK:
+		_progression.initialize_territory_record(_territory_system.get_territory_area())
+		if _save.write_player_state(hotbar.inventory.serialize(), hotbar.selected_index, _base_inventory.serialize(), _territory_system.serialize_sub_bases(), _player_ground_pos(), _progression.serialize()) != OK:
 			_stop_for_storage_error()
 			return false
 	else:
+		# 等级先于仓库恢复，扩展槽位中的物品也要参与反序列化。
+		if not _progression.deserialize(player_state["progression"]):
+			_save.last_code = ERR_FILE_CORRUPT
+			_save.last_error = "基地等级或经验存档内容无效"
+			_stop_for_storage_error()
+			return false
 		var saved_slots: Array = player_state["slots"]
 		if not hotbar.inventory.deserialize(saved_slots, ItemRegistry.get_item):
 			_save.last_code = ERR_FILE_CORRUPT
@@ -1180,8 +1320,16 @@ func _load_or_init_player_state() -> bool:
 				_save.last_error = "分基地存档内容无效"
 				_stop_for_storage_error()
 				return false
-		_base_inventory.resize_slots(BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots)
+		# 老存档缺历史纪录时，用已恢复的领土作为纪录起点，不在读档时发奖励。
+		_progression.initialize_territory_record(_territory_system.get_territory_area())
 		var saved_base_slots: Array = player_state["base_slots"]
+		# 调低每级容量时仍保留旧档已存物资，避免 deserialize 截掉末尾非空槽。
+		var storage_size := _storage_size(_territory_system.sub_base_count())
+		for i in range(saved_base_slots.size() - 1, storage_size - 1, -1):
+			if saved_base_slots[i] != null:
+				storage_size = i + 1
+				break
+		_base_inventory.resize_slots(storage_size)
 		if not saved_base_slots.is_empty() and not _base_inventory.deserialize(saved_base_slots, ItemRegistry.get_item):
 			_save.last_code = ERR_FILE_CORRUPT
 			_save.last_error = "基地仓库存档内容无效"
@@ -1229,9 +1377,10 @@ func _restore_logistics(state: Dictionary) -> bool:
 
 
 func _restore_combat_state(state: Dictionary) -> bool:
-	var hp_val := float(state.get("main_base_health", float(main_base_max_health)))
-	_main_base_health = clampf(hp_val, 1.0, float(maxi(50, main_base_max_health)))
-	_enemies_killed = maxi(0, int(state.get("enemies_killed", 0)))
+	var hp_val := float(state.get("main_base_health", _base_hp_limit()))
+	_main_base_health = clampf(hp_val, 1.0, float(_base_hp_limit()))
+	_enemies_killed = maxi(_progression.credited_kills, int(state.get("enemies_killed", 0)))
+	_progression.credit_to(_enemies_killed)
 	if bool(state.get("pending_respawn", false)):
 		_player_dead = true
 		_respawn_timer = clampf(float(state.get("respawn_remaining", respawn_delay_seconds)), 0.5, maxf(1.0, respawn_delay_seconds))
@@ -1248,9 +1397,24 @@ func _load_power_state() -> bool:
 	return true
 
 
+## 新建、读档、升级与分基地建拆使用同一套仓库容量公式。
+func _storage_size(sub_count: int) -> int:
+	return BASE_STORAGE_SLOTS + _progression.storage_bonus() + sub_count * sub_base_bonus_slots
+
+
+func _base_hp_limit() -> int:
+	return _progression.health_limit(main_base_max_health)
+
+
+## 读档、建造和拆除分基地共用同一个变更信号，领地统计无需每帧扫描。
+func _refresh_territory_label() -> void:
+	territory_label.text = "领土 %d 格" % _territory_system.get_territory_area()
+
+
 func _on_bases_changed() -> void:
+	_refresh_territory_label()
 	if not _applying_sub_base_tx:
-		var target_slots := BASE_STORAGE_SLOTS + _territory_system.sub_base_count() * sub_base_bonus_slots
+		var target_slots := _storage_size(_territory_system.sub_base_count())
 		var overflow := _base_inventory.resize_slots(target_slots)
 		if not overflow.is_empty() and is_inside_tree():
 			var drop_cell := world_cell_at_view(player.position)
@@ -1258,13 +1422,16 @@ func _on_bases_changed() -> void:
 				if stack != null and stack.item != null and stack.amount > 0:
 					_drop_system.spawn_drop(drop_cell, stack.item, stack.amount)
 	_logistics_system.on_bases_changed()
+	# 先更新机枪的运行状态，再让电网重分配并刷新工厂。读档时会按恢复后的领土复算。
+	_factory_system.on_territory_changed()
+	_power_system.on_territory_changed()
 	if grid_overlay.visible:
 		grid_overlay.queue_redraw()
 	if not _applying_sub_base_tx:
 		_save_player_state()
 
 
-## 预演建造或拆除分基地后的 sub_bases 清单与基地仓库缩/扩容结果，供建造事务在一次写盘中原子提交。
+## 分基地清单、仓库容量和扩张奖励一并预演，作为同一笔建造事务写入。
 func _prepare_sub_base_change(cell: Vector2i, adding: bool) -> Dictionary:
 	var sub_cells := _territory_system.get_sub_base_cells()
 	if adding:
@@ -1276,7 +1443,7 @@ func _prepare_sub_base_change(cell: Vector2i, adding: bool) -> Dictionary:
 	var serialized_subs: Array = []
 	for sc in sub_cells:
 		serialized_subs.append([sc.x, sc.y])
-	var target_slots := BASE_STORAGE_SLOTS + sub_cells.size() * sub_base_bonus_slots
+	var target_slots := _storage_size(sub_cells.size())
 	var preview := _base_inventory.preview_resize_slots(target_slots)
 	return {
 		"cell": cell,
@@ -1286,16 +1453,21 @@ func _prepare_sub_base_change(cell: Vector2i, adding: bool) -> Dictionary:
 		"overrides": {
 			"sub_bases": serialized_subs,
 			"base_slots": preview["serialized"],
+			"progression": _progression.preview_territory_expansion(
+				_territory_system.preview_expanded_territory_area(cell)) if adding else _progression.serialize(),
 		},
 	}
 
 
-## 在分基地建造/拆除事务落盘成功后同步内存中的领地清单与仓库容量，避免再次独立写盘造成状态撕裂。
+## 事务落盘后同步领地、仓库与经验。经验提示和音效只在真正跨档并写盘成功后触发。
 func _apply_sub_base_change(plan: Dictionary, drop_overflow: bool) -> void:
 	var cell: Vector2i = plan["cell"]
 	var adding := bool(plan.get("adding", false))
 	var retained: Array[Inventory.Stack] = plan["retained"]
 	var overflow: Array[Inventory.Stack] = plan["overflow"]
+	var previous_xp := _progression.xp
+	var overrides: Dictionary = plan["overrides"]
+	_progression.deserialize(overrides["progression"])
 	_suppress_player_autosave = true
 	_applying_sub_base_tx = true
 	_base_inventory.apply_resized_slots(retained)
@@ -1305,6 +1477,15 @@ func _apply_sub_base_change(plan: Dictionary, drop_overflow: bool) -> void:
 		_territory_system.unregister_sub_base(cell)
 	_applying_sub_base_tx = false
 	_suppress_player_autosave = false
+	var earned_xp := _progression.xp - previous_xp
+	if earned_xp > 0:
+		# 领土提示放在面积下方，避免被同一时刻的守夜告警覆盖。
+		territory_notice.text = "领土新纪录 %d 格 · +%d 经验" % [_progression.territory_record_area, earned_xp]
+		territory_notice.show()
+		territory_notice_timer.start()
+		InterfaceAudio.play_upgrade()
+		if craft_panel.visible:
+			craft_panel.refresh_upgrades()
 	if drop_overflow and not overflow.is_empty() and is_inside_tree():
 		for stack in overflow:
 			if stack != null and stack.item != null and stack.amount > 0:
@@ -1336,7 +1517,8 @@ func _save_player_state() -> void:
 		hotbar.selected_index,
 		_base_inventory.serialize(),
 		_territory_system.serialize_sub_bases(),
-		_player_ground_pos()
+		_player_ground_pos(),
+		_progression.serialize()
 	) != OK:
 		_hold_for_save_retry()
 
@@ -1514,14 +1696,7 @@ func _on_viewport_size_changed() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	if event.physical_keycode == KEY_F2:
-		perspective_enabled = not perspective_enabled
-		var rate := _perspective_rate()
-		_projection.perspective_strength = rate
-		_visuals.set_perspective_rate(rate)
-		_refresh_streaming_windows()
-		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_F3:
+	if event.physical_keycode == KEY_F3:
 		grid_overlay.visible = not grid_overlay.visible
 		grid_overlay.queue_redraw()
 		get_viewport().set_input_as_handled()
@@ -1617,7 +1792,7 @@ func _on_pause_save_pressed() -> void:
 		if _storage_error.is_empty():
 			pause_menu.show_status("已保存 · %s" % clock_str, false)
 		else:
-			pause_menu.show_status("已保存当前进度。区块加载仍暂停。\n%s" % _storage_error, true)
+			pause_menu.show_status("已保存，区块加载仍暂停\n%s" % _storage_error, true)
 	else:
 		pause_menu.show_status(_save_failure_message(), true)
 
@@ -1625,7 +1800,7 @@ func _on_pause_save_pressed() -> void:
 func _save_failure_message() -> String:
 	if not _save_write_error.is_empty():
 		return _save_write_error
-	return _storage_error if not _storage_error.is_empty() else "世界尚未加载完成，无法保存"
+	return _storage_error if not _storage_error.is_empty() else "加载中，暂不能保存"
 
 
 ## 未完成读档时没有可安全保存的游戏进度，可以返回菜单。已进入的世界必须保存成功后才能退出。
@@ -2288,9 +2463,9 @@ func _refresh_full_map_status(hover_text: String) -> void:
 	var p_cell := world_cell_at_view(player.position)
 	var cur := _territory_system.get_teleport_base_at(p_cell)
 	if bool(cur.get("valid", false)):
-		full_map_status.text = "当前处于%s传送区 · 点击地图他座基地即可传送" % String(cur["name"])
+		full_map_status.text = "%s · 点击其他基地传送" % String(cur["name"])
 	else:
-		full_map_status.text = "左键拖动 · 滚轮缩放（进入主基地柱内或分基地 3 格内可传送）"
+		full_map_status.text = "拖动 · 滚轮缩放"
 
 
 func _update_map_views(delta: float) -> void:
@@ -2353,7 +2528,7 @@ func teleport_to_base(base_info: Dictionary) -> void:
 	if candidate == null:
 		# 一次失败的跨地图预读不能扩大常驻窗口。已经落盘的新区块仍由原规则管理。
 		_evict_out_of_window_data()
-		_teleport_error = "传送取消：目标基地附近没有可用的落脚格。"
+		_teleport_error = "传送失败，目标附近无空位"
 		_refresh_full_map_status("")
 		return
 	var dest_cell: Vector2i = candidate
@@ -2922,7 +3097,7 @@ func _draw_combat_effects() -> void:
 	if not _game_over and _spawn_base != null and _spawn_base.beacon.is_visible_in_tree():
 		var emitter := _base_beacon_world_transform() * _base_beacon_emitter_local()
 		_enemy_system.draw_base_pulse(combat_effects, emitter)
-	_enemy_system.draw_combat_effects(combat_effects, _main_base_health, float(maxi(50, main_base_max_health)))
+	_enemy_system.draw_combat_effects(combat_effects, _main_base_health, float(_base_hp_limit()))
 
 
 ## 掉落物自动拾取入栏（按要求去掉捡物品音效，仅保留安静入栏）。
@@ -2955,19 +3130,26 @@ func _on_enemy_alert(tier: int, message: String) -> void:
 
 func _on_shadow_killed() -> void:
 	_enemies_killed += 1
+	_progression.credit_to(_enemies_killed)
+	if craft_panel.visible:
+		craft_panel.refresh_upgrades()
 	if _combat_save_timer < 0.0:
 		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
 
 
-## 在战斗更新中按真实帧间隔持续回复主基地。不依赖基地是否在可见区块，
-## 耐久归零仍按受击入口结算游戏结束。复用战斗存档，只在跨过整数或回满时安排自动保存。
+## 只在受损时累积恢复量。满血不能预存，连续挨打不重置计时，跨过多个周期时一次补齐。
 func _regenerate_main_base(delta: float) -> void:
-	var max_health := float(maxi(50, main_base_max_health))
+	var max_health := float(_base_hp_limit())
 	if main_base_regen_per_second <= 0.0 or _main_base_health <= 0.0 or _main_base_health >= max_health:
+		_regen_credit = 0.0
 		return
-	var before := _main_base_health
-	_main_base_health = minf(max_health, before + main_base_regen_per_second * delta)
-	if _combat_save_timer < 0.0 and (floori(_main_base_health) > floori(before) or _main_base_health >= max_health):
+	_regen_credit += main_base_regen_per_second * delta
+	var whole := floori(_regen_credit + 0.000001)
+	if whole <= 0:
+		return
+	_main_base_health = minf(max_health, _main_base_health + whole)
+	_regen_credit = 0.0 if _main_base_health >= max_health else maxf(0.0, _regen_credit - whole)
+	if _combat_save_timer < 0.0:
 		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
 
 
@@ -2978,7 +3160,7 @@ func _on_main_base_damaged(damage_amount: float) -> void:
 	if _main_base_health <= 0.0:
 		_trigger_game_over()
 		return
-	_on_enemy_alert(3, "三级警告：主基地正在遭受暗影攻击！（耐久 %.0f/%d）" % [_main_base_health, main_base_max_health])
+	_on_enemy_alert(3, "主基地受袭 · 耐久 %.0f/%d" % [_main_base_health, _base_hp_limit()])
 	if _combat_save_timer < 0.0:
 		_combat_save_timer = LOGISTICS_SAVE_DEBOUNCE
 
@@ -3022,7 +3204,7 @@ func _on_player_killed_by_shadow(_killer_ground: Vector2) -> void:
 	if respawn_overlay != null:
 		respawn_overlay.show()
 	_save_combat_state()
-	_on_enemy_alert(1, "一级警告：你被暗影击杀，%d 秒后在主基地复活" % roundi(respawn_delay_seconds))
+	_on_enemy_alert(1, "阵亡 · 将在主基地复活")
 
 
 func _update_respawn_overlay() -> void:
@@ -3031,7 +3213,7 @@ func _update_respawn_overlay() -> void:
 	if not _respawn_blocked_message.is_empty():
 		respawn_label.text = _respawn_blocked_message
 		return
-	respawn_label.text = "你被暗影吞噬了\n%.1f 秒后在主基地复活\n随身物品已掉落在死亡处（镐子已保留）" % maxf(0.0, _respawn_timer)
+	respawn_label.text = "%.1f 秒后复活" % maxf(0.0, _respawn_timer)
 
 
 func _respawn_player_at_main_base() -> void:
@@ -3040,18 +3222,18 @@ func _respawn_player_at_main_base() -> void:
 	# 先验证主基地邻域区块读盘与真实空格落点均就绪，再迁移视角与复活角色，绝不把玩家塞进墙内。
 	if not _preload_teleport_neighborhood(Generator.BASE_CHUNK):
 		_evict_out_of_window_data()
-		_defer_respawn("主基地附近区块暂不可用，正在重试复活…")
+		_defer_respawn("等待主基地加载…")
 		return
 	var candidate: Variant = TerritorySystem.find_respawn_landing_cell(_build_system.is_cell_blocked)
 	if candidate == null:
 		_evict_out_of_window_data()
-		_defer_respawn("主基地附近暂无安全空位，正等待空出落点…")
+		_defer_respawn("等待安全复活点…")
 		return
 	var dest_cell: Vector2i = candidate
 	var dest_chunk := Generator.cell_to_chunk(dest_cell)
 	if dest_chunk != Generator.BASE_CHUNK and not _preload_teleport_neighborhood(dest_chunk):
 		_evict_out_of_window_data()
-		_defer_respawn("复活落点邻近区块加载受阻，正在重试复活…")
+		_defer_respawn("等待复活区加载…")
 		return
 
 	_respawn_blocked_message = ""
@@ -3136,7 +3318,8 @@ func _trigger_game_over() -> void:
 	combat_effects.queue_redraw()
 	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
 	if game_over_menu != null:
-		game_over_menu.open_game_over(world_title, _day_night.day_count, _day_night.format_clock(), _enemies_killed)
+		game_over_menu.open_game_over(world_title, _day_night.day_count, _day_night.format_clock(),
+			_enemies_killed, _territory_system.get_territory_area())
 	MusicManager.fade_out_current(2.2)
 	get_tree().paused = true
 
@@ -3156,7 +3339,8 @@ func _on_game_over_exit_pressed() -> void:
 	if error != OK:
 		_exiting_world = false
 		if game_over_menu != null:
-			game_over_menu.open_game_over("无法返回开始界面（%s）" % error_string(error), _day_night.day_count, _day_night.format_clock(), _enemies_killed)
+			game_over_menu.open_game_over("无法返回开始界面（%s）" % error_string(error),
+				_day_night.day_count, _day_night.format_clock(), _enemies_killed, _territory_system.get_territory_area())
 
 
 ## 仅传送和复活使用同步入口。走路时由 _advance_mounts 传入本帧截止时间。
@@ -3530,25 +3714,26 @@ func _set_base_visual_bounds() -> void:
 		WorldProjection.set_visual_bounds(sprite, sprite.get_rect(), _perspective_cull_padding)
 
 
+## 常驻按键由场景中的 KeyHints 显示。世界信息和流送统计只在 F3 时拼接，
+## 走路时的后台预载不再闪出状态框；无法移动的首次加载和存档异常仍单独提示。
 func _update_hud() -> void:
-	var perspective_label := "开" if _perspective_rate() > 0.0 else "关"
-	var world_title := _save.world_name if not _save.world_name.is_empty() else "世界 #%d" % seed_value
-	var cell := world_cell_at_view(player.position)
-	var biome_name := Generator.biome_display_name(_generator.biome_id_at(cell)) if _generator != null else "森林"
-	var text := "%s（种子 %d） · %s\nF2 透视%s   ·   F3 区块   ·   M 地图   ·   Q 丢弃   ·   ESC 暂停" % [world_title, seed_value, biome_name, perspective_label]
+	var text := ""
 	if not _storage_error.is_empty():
-		text += "\n区块存档错误。加载暂停，详见 Output。"
+		text = "区块存档异常，加载暂停。详见 Output"
 	elif not _movement_ready:
-		text += "\n准备出生区域 · 区块 %d/%d" % [_data.size(), DATA_COUNT]
-	# 待装只影响场景，数据齐全时不再闪出“加载区块 529/529”并改变整段 HUD 的高度。
-	elif not _data_queue.is_empty() or _data.size() < DATA_COUNT:
-		text += "\n可移动 · 加载区块 %d/%d" % [_data.size(), DATA_COUNT]
+		text = "准备出生区 %d/%d" % [_data.size(), DATA_COUNT]
 	if grid_overlay.visible:
+		var cell := world_cell_at_view(player.position)
+		var biome_name := Generator.biome_display_name(_generator.biome_id_at(cell)) if _generator != null else "森林"
+		var world_title := _save.world_name if not _save.world_name.is_empty() else "世界"
+		if not text.is_empty():
+			text += "\n"
+		text += "%s · 种子 %d · 透视%s" % [world_title, seed_value, "开" if _perspective_rate() > 0.0 else "关"]
 		var cur_night := EnemySystem.get_night_index(_day_night.day_count, _day_night.time_hours)
 		var enemy_note := "暗影 %d 只" % _enemy_system.get_enemy_count() if cur_night >= enemy_start_night else ("安全夜 %d/%d" % [cur_night, enemy_start_night - 1] if cur_night > 0 else "白天安全")
-		text += "\n第 %d 天 %s（%s）   倍速 ×%.0f   %s   主基地 %.0f/%d" % [
-			_day_night.day_count, _day_night.format_clock(), _day_night.get_phase_label(),
-			_day_night.time_scale, enemy_note, _main_base_health, main_base_max_health]
+		text += "\n%s   第 %d 天 %s（%s）   倍速 ×%.0f   %s   主基地 %.0f/%d" % [
+			ChunkSave.DIFFICULTY_NAMES[_save.difficulty], _day_night.day_count, _day_night.format_clock(), _day_night.get_phase_label(),
+			_day_night.time_scale, enemy_note, _main_base_health, _base_hp_limit()]
 		text += "\n生态 %s   格 %s   区块 %s   数据 %d/%d   场景 %d" % [
 			biome_name, cell, _player_chunk, _data.size(), DATA_COUNT, _active.size()]
 		text += "   显示原点 %s" % _origin_chunk
@@ -3565,9 +3750,15 @@ func _update_hud() -> void:
 			text += _mining_system.format_target_debug(target_cell)
 	if seed_label.text != text:
 		seed_label.text = text
+		seed_label.visible = not text.is_empty()
+		_fit_status_readout()
 
 
 func _fit_status_readout() -> void:
+	# 隐藏时释放整块调试信息占用的高度。世界告警紧接在按键下方，F3 展开时才下移。
+	if not seed_label.visible:
+		alert_banner.position.y = seed_label.offset_top
+		return
 	# SeedLabel 横向左右锚定，垂直仅固定在顶部，修改 offset_bottom 避免直接覆盖 size 触发锚点警告。
 	var readout_h: float = seed_label.get_combined_minimum_size().y
 	seed_label.offset_bottom = seed_label.offset_top + readout_h
@@ -3599,14 +3790,15 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		return {
 			"key": "enemy:%d" % int(enemy_info["id"]),
 			"title": "暗影",
-			"body": "血量：%.0f / %.0f\n破坏沿途装置与石墙 · 吞噬周围掉落物 · 触碰秒杀玩家" % [float(enemy_info["hp"]), float(enemy_info["max_hp"])],
+			"body": "生命 %.0f/%.0f · 攻击 %.1f · 经验 +%d" % [
+				float(enemy_info["hp"]), float(enemy_info["max_hp"]), _enemy_system.attack_now(), Progression.XP_PER_KILL],
 		}
 	var drop_info := _drop_system.find_drop_near_ground(world_ground, 18.0)
 	if not drop_info.is_empty():
 		return {
 			"key": "drop:%d" % int(drop_info["id"]),
 			"title": "%s ×%d" % [String(drop_info["name"]), int(drop_info["amount"])],
-			"body": "地面掉落物（走近自动拾取）",
+			"body": "掉落物",
 		}
 
 	var cell := world_cell_at_view(unproj)
@@ -3618,14 +3810,16 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		if Generator.BASE_FOOTPRINT.has_point(cell) or cell in Generator.BASE_PILLAR_CELLS or hit_beacon:
 			var used := _base_inventory.used_slot_count()
 			var cap := _base_inventory.slots.size()
+			# 平时只列需要马上判断的状态。开启 F3 后，悬停仍能检查领地和脉冲参数。
+			var details := "耐久 %.0f/%d · 仓库 %d/%d\n右键打开工坊" % [_main_base_health, _base_hp_limit(), used, cap]
+			if grid_overlay.visible:
+				details += "\n交互 %s 格 · 领地 %d×%d 区块\n脉冲 %.1f 格 · 每 %.2f 秒 %.0f 伤害" % [
+					str(interaction_range_cells), _territory_system.territory_chunks_side, _territory_system.territory_chunks_side,
+					base_pulse_range_cells, base_pulse_interval, base_pulse_damage]
 			return {
 				"key": "main_base",
-				"title": "主基地信标",
-				"body": "耐久：%.0f / %d · 共享仓库：%d/%d 格 · 领地：%d×%d 区块\n白色脉冲 · 半径 %.1f 格 · 每 %.2f 秒 %.0f 伤害\n%s 格内右键打开工坊与仓库（归零则游戏结束）" % [
-					_main_base_health, maxi(50, main_base_max_health),
-					used, cap, _territory_system.territory_chunks_side, _territory_system.territory_chunks_side,
-					base_pulse_range_cells, base_pulse_interval, base_pulse_damage, str(interaction_range_cells)
-				],
+				"title": "主基地  Lv.%d · 经验 %d/%d" % [_progression.base_level, _progression.xp, _progression.needed_xp()],
+				"body": details,
 			}
 
 	var st := _build_system.get_structure_view(cell)
@@ -3635,23 +3829,42 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		var cur_hp := _mining_system.get_structure_health(st.cell, max_hp)
 		var item_def := BuildSystem.item_for_structure_id(st.structure_id)
 		var title := "成熟树木" if st.structure_id == BuildSystem.StructureId.GROWN_TREE else (item_def.display_name if item_def != null else "玩家设施")
-		var lines: Array[String] = ["耐久：%.0f / %d" % [cur_hp, max_hp]]
+		var group := String(Progression.GROUP.get(st.structure_id, ""))
+		if not group.is_empty():
+			title += "  Lv.%d" % _progression.level(group)
+		var lines: Array[String] = ["耐久 %.0f/%d" % [cur_hp, max_hp]]
+		match st.structure_id:
+			BuildSystem.StructureId.TREE_FARM:
+				lines.append("每批木头 ×%d" % _farming_system.tree_farm_wood_output)
+			BuildSystem.StructureId.EXTRACTOR:
+				lines.append("每批矿物 ×%d" % _power_system.extractor_output)
+			BuildSystem.StructureId.BULLET_FACTORY:
+				lines.append("每批子弹 ×%d" % _factory_system.bullet_batch_output)
+			BuildSystem.StructureId.BRICK_FACTORY:
+				lines.append("每批砖块 ×%d" % _factory_system.brick_batch_output)
+			BuildSystem.StructureId.MACHINE_GUN:
+				lines.append("单发伤害 %.1f" % _factory_system.turret_bullet_damage)
+			BuildSystem.StructureId.RELAY, BuildSystem.StructureId.TRANSPORTER:
+				lines.append("直连 %d 格" % _logistics_system.logistics_range_cells)
+				var route := _logistics_system.get_node_debug_text(st.cell, true)
+				if not route.is_empty():
+					lines.append(route)
 		var p_info := _power_system.get_node_debug_text(st.cell)
-		if not p_info.is_empty():
+		# 工厂的状态已区分缺电与手动停产，缺电时无需再重复一行电网提示。
+		var factory_unpowered := BuildSystem.is_factory_structure(st.structure_id) and not _power_system.is_powered(st.cell)
+		var farm_outside := st.structure_id == BuildSystem.StructureId.TREE_FARM and _power_system.is_outside_operating_area(st.cell)
+		if not p_info.is_empty() and not factory_unpowered and not farm_outside:
 			lines.append(p_info)
-		var l_info := _logistics_system.get_node_debug_text(st.cell)
-		if not l_info.is_empty():
-			lines.append(l_info)
 		if st.structure_id == BuildSystem.StructureId.SAPLING:
 			lines.append(_farming_system.get_sapling_debug_text(st.cell))
 		elif st.structure_id == BuildSystem.StructureId.TREE_FARM:
 			lines.append(_farming_system.get_farm_debug_text(st.cell))
 		elif st.structure_id == BuildSystem.StructureId.SUB_BASE:
-			lines.append("共享仓库：%d/%d 格（+5格） · 领地：%d×%d 区块" % [
+			lines.append("仓库 %d/%d · 领地 %d×%d 区块" % [
 				_base_inventory.used_slot_count(), _base_inventory.slots.size(),
 				_territory_system.territory_chunks_side, _territory_system.territory_chunks_side
 			])
-			lines.append("%s 格内右键打开共享工坊与仓库" % str(interaction_range_cells))
+			lines.append("右键打开工坊")
 		var f_info := _factory_system.get_debug_text(st.cell)
 		if not f_info.is_empty():
 			lines.append(f_info)
@@ -3670,19 +3883,19 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		var p_drop := ""
 		match prop.placement.kind:
 			Layout.Kind.SMALL_TREE:
-				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.small_tree_wood
+				p_drop = "木头 ×%d" % _mining_system.small_tree_wood
 			Layout.Kind.LARGE_TREE:
-				p_drop = "掉落 %d 木头（30%% 附带树种）" % _mining_system.large_tree_wood
+				p_drop = "木头 ×%d" % _mining_system.large_tree_wood
 			Layout.Kind.SMALL_ROCK:
-				p_drop = "掉落 %d 石头" % _mining_system.small_rock_stone
+				p_drop = "石头 ×%d" % _mining_system.small_rock_stone
 			Layout.Kind.LARGE_ROCK:
-				p_drop = "掉落 %d 石头" % _mining_system.large_rock_stone
+				p_drop = "石头 ×%d" % _mining_system.large_rock_stone
 			Layout.Kind.GRASS:
-				p_drop = "左键一键清除，无碰撞"
+				p_drop = ""
 		return {
 			"key": "prop:%d:%d:%d" % [prop.placement.cells.position.x, prop.placement.cells.position.y, prop.placement.kind],
 			"title": p_name,
-			"body": "生态：%s · 血量：%.0f / %d\n%s" % [Generator.biome_display_name(prop.biome_id), p_hp, p_max, p_drop],
+			"body": ("%s · 血量 %.0f / %d" % [Generator.biome_display_name(prop.biome_id), p_hp, p_max]) + ("\n" + p_drop if not p_drop.is_empty() else ""),
 		}
 
 	var deposit := _build_system.get_deposit_view(cell)
@@ -3691,12 +3904,12 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 			return {
 				"key": "dep:%d:%d:copper" % [cell.x, cell.y],
 				"title": "无限铜矿脉",
-				"body": "手挖必出铜矿；放置初级开采器通电可自动产出（2/3 石 + 1/3 铜）",
+				"body": "可建采矿机",
 			}
 		return {
 			"key": "dep:%d:%d:crystal" % [cell.x, cell.y],
 			"title": "蓝水晶",
-			"body": "可建发电机（供 5 台装置）· 镐击一次永久破碎",
+			"body": "可建发电机 · 供 %d 台 · 敲碎消失" % _power_system.generator_capacity,
 		}
 
 	var c_state := _build_system.get_cell_state(cell)
@@ -3707,7 +3920,7 @@ func _build_hover_info(screen_position: Vector2) -> Dictionary:
 		return {
 			"key": "floor:%d:%d:%d" % [cell.x, cell.y, int(c_state["floor_id"])],
 			"title": floor_name,
-			"body": "耐久：%.0f / %d · 可作为分基地或 4×4 工厂底座" % [f_hp, _mining_system.floor_health],
+			"body": "耐久 %.0f / %d" % [f_hp, _mining_system.floor_health],
 		}
 
 	return {}
